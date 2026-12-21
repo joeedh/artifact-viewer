@@ -44,5 +44,8 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "test": "vitest run"
+  },
+  "dependencies": {
+    "uqr": "0.1.3"
   }
 }

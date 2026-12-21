@@ -6,7 +6,7 @@ import { afterEach, beforeEach, expect, test } from "vitest";
 import { loadKey } from "../../src/server/access";
 import { parseRange } from "../../src/server/http";
 import { AlreadyRunningError } from "../../src/server/lock";
-import { startServer } from "../../src/server/server";
+import { startServer, tailscaleAddress } from "../../src/server/server";
 import { fileUrl, latest } from "../../src/shared/protocol";
 import { RawClient, testServer } from "./helpers";
 
@@ -43,6 +43,16 @@ function get(path: string, headers: Record<string, string> = {}) {
     }
   );
 }
+
+test("a viewer hears how other devices reach it: not at all without --lan", async () => {
+  const v = await viewer();
+  expect(await v.next("reach")).toEqual({ type: "reach", lan: false });
+});
+
+test("the Tailscale address is the one in 100.64.0.0/10", () => {
+  expect(tailscaleAddress(["192.168.1.5", "100.63.0.1", "100.101.2.3"])).toBe("100.101.2.3");
+  expect(tailscaleAddress(["10.0.0.2", "100.128.0.1"])).toBeUndefined();
+});
 
 test("a viewer gets a snapshot, then each push as it lands", async () => {
   const v = await viewer();

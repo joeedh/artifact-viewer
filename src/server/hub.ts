@@ -6,6 +6,7 @@ import {
   type ArtifactInfo,
   type ClientMessage,
   type HelloMessage,
+  type Reach,
   type ServerMessage,
   type ThumbMessage,
 } from "../shared/protocol";
@@ -20,6 +21,8 @@ export interface HubOptions {
   store: Store;
   /** How long an upload may go without a byte, in milliseconds. */
   uploadSilence?: number;
+  /** How other devices can reach the viewer, asked again for each viewer that says hello. */
+  reach?: () => Reach;
 }
 
 /** The open sockets. A push on one is announced to every viewer. */
@@ -122,6 +125,7 @@ class Connection {
         this.hello = message;
         this.send({ type: "welcome", protocol: PROTOCOL_VERSION });
         if (this.isViewer) {
+          this.send({ type: "reach", ...(this.hub.options.reach?.() ?? { lan: false }) });
           this.send({ type: "snapshot", artifacts: this.hub.options.store.list() });
         }
         break;

@@ -57,11 +57,19 @@ async function listenNear(server: Server, first: number, host: string): Promise<
   }
 }
 
-function lanAddresses(): string[] {
+export function lanAddresses(): string[] {
   return Object.values(networkInterfaces())
     .flatMap((list) => list ?? [])
     .filter((a) => a.family === "IPv4" && !a.internal && !a.address.startsWith("169.254."))
     .map((a) => a.address);
+}
+
+/** The address Tailscale gave this machine: the first in its range, 100.64.0.0/10. */
+export function tailscaleAddress(addresses = lanAddresses()): string | undefined {
+  return addresses.find((address) => {
+    const [first, second] = address.split(".").map(Number);
+    return first === 100 && second >= 64 && second < 128;
+  });
 }
 
 /**
@@ -77,7 +85,13 @@ export async function startServer(options: ServerOptions): Promise<ViewerServer>
 
     const http = createServer(makeHttpHandler({ store, key, webDir: options.webDir }));
     const sockets = new WebSocketServer({ noServer: true, maxPayload: MAX_FRAME });
-    const hub = new Hub({ store, uploadSilence: options.uploadSilence });
+    // Tailscale may start after the viewer, so its address is looked up for each page
+    const reach = () => {
+      const address = options.lan ? tailscaleAddress() : undefined;
+      const tailscale = address && `http://${address}:${port}/?key=${key}`;
+      return { lan: options.lan === true, ...(tailscale ? { tailscale } : {}) };
+    };
+    const hub = new Hub({ store, uploadSilence: options.uploadSilence, reach });
 
     http.on("upgrade", (req, socket, head) => {
       const refuse = (status: string) =>

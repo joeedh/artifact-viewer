@@ -106,8 +106,17 @@ export type ClientMessage = HelloMessage | PushMessage | ThumbMessage;
 export type ErrorCode =
   "bad-message" | "bad-path" | "too-large" | "busy" | "timeout" | "not-allowed" | "failed";
 
+/** How other devices can reach the viewer, as the server sends it to each viewer page. */
+export interface Reach {
+  /** Whether the server listens beyond this machine (`--lan`). */
+  lan: boolean;
+  /** The address over Tailscale, with the access key, when `lan` and Tailscale has an address. */
+  tailscale?: string;
+}
+
 export type ServerMessage =
   | { type: "welcome"; protocol: number }
+  | ({ type: "reach" } & Reach)
   | { type: "snapshot"; artifacts: ArtifactInfo[] }
   | { type: "artifact"; artifact: ArtifactInfo }
   | { type: "pushed"; ref: string; id: string; version: number; unchanged: boolean }

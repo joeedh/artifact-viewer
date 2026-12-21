@@ -16,4 +16,5 @@ export const ToolPaths = {
   ALL_PROJECTS   : "library.all_projects()",
   BACK           : "phone.back()",
   DETAILS        : "phone.details()",
+  TAILSCALE_QR   : "connection.tailscale_qr()",
 } as const;

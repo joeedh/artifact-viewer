@@ -1,5 +1,6 @@
 import { ToolOp } from "path.ux";
 
+import { TailscaleQrOp } from "./connection_ops";
 import { CopyNameOp, DownloadOp, OpenInBrowserOp, ShowInFolderOp } from "./file_ops";
 import {
   AllProjectsOp,
@@ -34,6 +35,7 @@ export const viewerOps = [
   DragViewOp,
   BackOp,
   DetailsOp,
+  TailscaleQrOp,
 ];
 
 for (const cls of viewerOps) {

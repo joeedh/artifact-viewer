@@ -31,7 +31,14 @@ export const COMMAND_GROUPS: readonly CommandGroup[] = [
   },
   {
     name: "View",
-    rows: [`${T.ZOOM_IN}|Zoom in`, `${T.ZOOM_OUT}|Zoom out`, T.FIT, T.ACTUAL_SIZE],
+    rows: [
+      `${T.ZOOM_IN}|Zoom in`,
+      `${T.ZOOM_OUT}|Zoom out`,
+      T.FIT,
+      T.ACTUAL_SIZE,
+      Menu.SEP,
+      T.TAILSCALE_QR,
+    ],
   },
 ];
 

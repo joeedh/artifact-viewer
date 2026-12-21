@@ -15,8 +15,12 @@ plan (`docs/plans/2026-12-20-artifact-viewer.md`) gives the reasons.
 - Endpoint `/ws`. Text frames are JSON; binary frames are file bytes.
 - First message: `hello { role: "publisher" | "viewer", project?, session? }`, answered by
   `welcome { protocol }`. The protocol version is 1.
-- A viewer then gets `snapshot { artifacts }`, and `artifact { artifact }` after each push or
-  thumbnail.
+- A viewer then gets `reach { lan, tailscale? }` and `snapshot { artifacts }`, and
+  `artifact { artifact }` after each push or thumbnail.
+- `reach` says whether the server listens beyond this machine, and, when it does and Tailscale has
+  given the machine an address in 100.64.0.0/10, that address with the key. The page's "Connect
+  over Tailscale" (View menu) shows it as a QR code. It is looked up at each hello, so Tailscale
+  started after the viewer shows up when the page reloads.
 - **Small push:** `push { ref, name, filename, text | base64, title?, note?, up? }`.
 - **Large push:** `push { ref, name, files: [{ path, size }], entry }`, then each file's bytes in
   order, as binary frames cut anywhere. One upload at a time per connection.

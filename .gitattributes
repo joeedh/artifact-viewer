@@ -1,0 +1,2 @@
+# the formatter writes LF, so a Windows checkout must not turn files into CRLF
+* text=auto eol=lf

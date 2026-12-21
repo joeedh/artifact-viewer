@@ -35,6 +35,10 @@ export class ViewerContext {
   get hasDesktopShell(): boolean {
     return desktopShell() !== undefined;
   }
+  /** Whether other devices can reach this viewer over Tailscale. */
+  get hasTailscale(): boolean {
+    return this.state.reach.tailscale !== undefined;
+  }
   /** Whether the phone shows an artifact, with the library behind it. */
   get viewerOpen(): boolean {
     return this.state.phone?.viewerOpen ?? false;
@@ -48,6 +52,7 @@ export class ViewerContext {
     st.string("lastRefusal", "lastRefusal", "Last refusal").readOnly().noUndo();
     st.bool("hasDesktopShell", "hasDesktopShell", "Desktop window").readOnly().noUndo();
     st.bool("viewerOpen", "viewerOpen", "Viewer open").readOnly().noUndo();
+    st.bool("hasTailscale", "hasTailscale", "Reachable over Tailscale").readOnly().noUndo();
     return st;
   }
 }

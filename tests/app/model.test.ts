@@ -1,5 +1,6 @@
 import { expect, test } from "vitest";
 
+import { qrPath, withoutKey } from "../../src/app/editors/connect/qr_path";
 import { layoutRamp } from "../../src/app/editors/library/ramp_layout";
 import { Library } from "../../src/app/model/library";
 import { ago, fileSize } from "../../src/app/model/time";
@@ -109,4 +110,13 @@ test("a document's pictures come only from the files pushed with it", () => {
   expect(resolveMarkdownSource(v, "//tracker.example/pixel.png")).toBeUndefined();
   expect(resolveMarkdownSource(v, "missing.png")).toBeUndefined();
   expect(resolveMarkdownSource(v, "data:image/png;base64,AAAA")).toBe("data:image/png;base64,AAAA");
+});
+
+test("the Tailscale QR code has its quiet zone, and the shown address has no key", () => {
+  const { size, d } = qrPath("http://100.101.2.3:7787/?key=abcdefghijklmnopqrstuvwxyz012345");
+  // version 3 is 29 modules across, and the quiet zone adds 4 on each side
+  expect(size).toBeGreaterThanOrEqual(29 + 8);
+  expect(d.startsWith("M4 4h1v1h-1z")).toBe(true);
+  expect(d).not.toMatch(/M[0-3] /);
+  expect(withoutKey("http://100.101.2.3:7787/?key=secret")).toBe("http://100.101.2.3:7787/");
 });

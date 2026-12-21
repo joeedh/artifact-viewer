@@ -144,6 +144,38 @@ test("on a phone an artifact opens over the library, and Back returns to it", as
   await page.context().close();
 });
 
+test("Connect over Tailscale says why it cannot run, and shows a code once it can", async () => {
+  const { page, errors } = await open();
+  const run = () =>
+    page.evaluate(() => {
+      const C = (window as any).C;
+      return Promise.resolve(C.api.execTool(C, "connection.tailscale_qr()")).then(
+        () => "",
+        (error: Error) => error.message
+      );
+    });
+  expect(await run()).toMatch(/--lan/);
+
+  await page.evaluate(() =>
+    (window as any).C.state.receive({
+      type     : "reach",
+      lan      : true,
+      tailscale: "http://100.101.2.3:7787/?key=sekrit",
+    })
+  );
+  await run();
+  const popup = page.locator("screen-popup-x[data-connect]");
+  await expect.poll(() => popup.locator("svg path").count()).toBe(1);
+  expect(await popup.locator("artifact-connect-x .address").textContent()).toBe(
+    "http://100.101.2.3:7787/"
+  );
+  expect(await popup.textContent()).not.toContain("sekrit");
+  await page.keyboard.press("Escape");
+  await expect.poll(() => popup.count()).toBe(0);
+  expect(errors).toEqual([]);
+  await page.context().close();
+});
+
 test("the page says so when the viewer stops, and comes back by itself", async () => {
   const { page } = await open();
   await page.evaluate(() => (window as any).C.state.connection.socket.close());

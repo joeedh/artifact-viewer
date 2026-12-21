@@ -1,6 +1,6 @@
 import { isMobileUI, simple } from "path.ux";
 
-import type { ServerMessage } from "../../shared/protocol";
+import type { Reach, ServerMessage } from "../../shared/protocol";
 import { LibraryEditor } from "../editors/library/library_editor";
 import { PhoneShell } from "../editors/phone/phone_shell";
 import { Connection, socketUrl } from "../model/connection";
@@ -29,6 +29,8 @@ export class ViewerState extends simple.AppState {
   /** False only after a connection was lost, so that starting up shows no warning. */
   everConnected = false;
   lastRefusal = "";
+  /** How other devices can reach this viewer, as the server last said. */
+  reach: Reach = { lan: false };
   /** How long a refusal stays on the status line, in milliseconds. */
   refusalTime = REFUSAL_TIME;
   /** The uid of an artifact that has just arrived, for the library to bring in. */
@@ -92,6 +94,9 @@ export class ViewerState extends simple.AppState {
         }
         break;
       }
+      case "reach":
+        this.reach = { lan: message.lan, tailscale: message.tailscale };
+        break;
       case "error":
         console.warn(message.message);
         break;
