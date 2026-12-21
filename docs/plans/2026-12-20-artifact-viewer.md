@@ -1,6 +1,7 @@
 # Artifact viewer
 
-Status: **pressure-tested on 2026-12-20 and revised; being built.** The results are in the last section.
+Status: **built, 2026-12-20; not yet committed.** The pressure test is in the second-to-last section, and what
+changed while building, with what was and was not checked, is in the last.
 
 ## What it is
 
@@ -31,7 +32,7 @@ Claude session --ws--> server --ws--> app (Electron window, browser tab, phone)
 - A slug that was cut short, or lost characters other than case and spaces, gets a 6-character hash of
   the original, so `图.png` and `画.png` stay apart.
 - The original spelling of each part is kept for display.
-- **project**: the CLI takes git's *common* directory, so every worktree of a repo files under one
+- **project**: the CLI takes git's _common_ directory, so every worktree of a repo files under one
   project. If that directory is named `.git`, the project is the folder holding it. Otherwise (a
   submodule, a bare repo) it is the directory's own name. Outside git it is the current folder's name.
 - **session**: the key is the first 8 characters of `CLAUDE_CODE_SESSION_ID`. The session's name is a
@@ -204,20 +205,20 @@ Desktop                                              Phone: Library        Phone
 
 Run by an agent with the plan and the code and no other context.
 
-| Claim | Result | What changed |
-| --- | --- | --- |
-| path.ux bundles from the submodule with its packages at our root | survived, after `nstructjs` was added and `fs`, `path` and `electron` made external | dependencies |
-| TypeScript 7 checks code that imports path.ux's source | survived, 0 errors | |
-| path.ux runs in Electron with no Node in the renderer | survived | |
-| `switchEditor` keeps the outgoing editor's state | **broke for scroll**: the editor survives, its scroll does not | the Library saves its scroll |
-| `PanZoomPanOp` can be subclassed for one-finger pan with handover to a pinch | survived, but it needs a `PanZoomContainer` | the image viewer extends that class |
-| `api.notifyChange()` carries an outside change to widgets | survived | |
-| A rename is atomic enough on Windows | survived 1,500 commits under a reader; fails with an open handle or an existing target | queued commits, closed handles |
-| A sandboxed iframe cannot reach the app | survived | |
-| Host and Origin checks keep others out | **partly broke**: another site could load a pushed `.js` with a script tag | unguessable file addresses |
-| 5,000 versions index in under 2 s | **broke** for synchronous reads (2.3 to 4.6 s), and for parallel reads just after the files were made (4.9 s); about 0.65 s in later processes | parallel reads, window first |
-| The session name can be found by session id | survived as a lookup; two files can hold one id, and names change | the key is the id, the name a label |
-| Pushed text reaches the DOM only as `textContent` | **broke**: a path.ux button ran a script from its name | `plainLabel` and a CSP |
+| Claim                                                                        | Result                                                                                                                                         | What changed                        |
+| ---------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------- |
+| path.ux bundles from the submodule with its packages at our root             | survived, after `nstructjs` was added and `fs`, `path` and `electron` made external                                                            | dependencies                        |
+| TypeScript 7 checks code that imports path.ux's source                       | survived, 0 errors                                                                                                                             |                                     |
+| path.ux runs in Electron with no Node in the renderer                        | survived                                                                                                                                       |                                     |
+| `switchEditor` keeps the outgoing editor's state                             | **broke for scroll**: the editor survives, its scroll does not                                                                                 | the Library saves its scroll        |
+| `PanZoomPanOp` can be subclassed for one-finger pan with handover to a pinch | survived, but it needs a `PanZoomContainer`                                                                                                    | the image viewer extends that class |
+| `api.notifyChange()` carries an outside change to widgets                    | survived                                                                                                                                       |                                     |
+| A rename is atomic enough on Windows                                         | survived 1,500 commits under a reader; fails with an open handle or an existing target                                                         | queued commits, closed handles      |
+| A sandboxed iframe cannot reach the app                                      | survived                                                                                                                                       |                                     |
+| Host and Origin checks keep others out                                       | **partly broke**: another site could load a pushed `.js` with a script tag                                                                     | unguessable file addresses          |
+| 5,000 versions index in under 2 s                                            | **broke** for synchronous reads (2.3 to 4.6 s), and for parallel reads just after the files were made (4.9 s); about 0.65 s in later processes | parallel reads, window first        |
+| The session name can be found by session id                                  | survived as a lookup; two files can hold one id, and names change                                                                              | the key is the id, the name a label |
+| Pushed text reaches the DOM only as `textContent`                            | **broke**: a path.ux button ran a script from its name                                                                                         | `plainLabel` and a CSP              |
 
 Failing scenarios it found, all answered above: file paths that escape the store, multi-file HTML on a
 phone, distinct files sharing an id, submodules filed under `vendor`, two servers on one store, no seeking
@@ -227,3 +228,51 @@ their images, long lists, and links navigating the Electron window.
 
 Not tested: Android's Back button, real phones, Windows Firewall, the three.js loaders, and drags that
 cross an iframe.
+
+## Built, 2026-12-20
+
+### Changed from the plan
+
+- **Command names.** `artifact.open(id)`, `artifact.newer()`, `artifact.older()`, `artifact.newest()`,
+  `artifact.show_version(version)`, `artifact.step_version(dir)`, `artifact.download()`,
+  `artifact.open_in_browser()`, `artifact.copy_name()`, `artifact.show_in_folder()`,
+  `library.show_project(id)`, `library.all_projects()`, `view.zoom(dir)`, `view.fit()`,
+  `view.actual_size()`, `view.drag`, `phone.back()`, `phone.details()`. Grouping by what they act on
+  read better than putting all of them under `view.`.
+- **One stage for pictures and models.** The image viewer does not extend `PanZoomContainer`. One
+  `StageView` holds a `PanZoomTransform` for both, starts `view.drag` on a press and `PinchViewOp` on a
+  second touch, and a model's zoom and pan go through `camera.setViewOffset`.
+- **Project filter.** A row of tabs, one per project with its hue, hidden when there is only one.
+- **The ramp.** Rows shrink by index to a floor. Near the floor a row may be slightly taller than the
+  one above, since strictly shrinking rows ratcheted down to slivers.
+- **Small pictures** are enlarged on the stage by whole steps, up to 4×, with square pixels.
+- **Saved settings.** Follow and backdrop are kept in `localStorage`. The open artifact is in the
+  address (`#project/session/name@version`). The project filter is not kept.
+- **`plainLabel`** is written and tested, but nothing uses it: no pushed text reaches a path.ux
+  widget. Titles, notes and names are set as `textContent` in the viewer's own elements.
+- **Undo keys.** The simple framework binds Ctrl+Z and Ctrl+Shift+Z; the viewer removes them, since
+  nothing it does can be undone.
+- **Area names** are `artifact_library`, `artifact_viewer` and `artifact_details`, which are also
+  the UX model's scopes.
+
+### Checked
+
+- `tsc`, `lintrix` and `prettier --check` are clean.
+- 78 vitest tests pass: the store, the server, the CLI end to end, names, the ramp layout, the
+  library model, times and sizes, Markdown sources, the page in Chromium (text never read as markup,
+  follow on and off, refusals and keys, the HTML sandbox, project tabs, the phone's Back,
+  reconnecting), and the UX model.
+- The UX model reads with no problems, and no house rule is violated. What stays unverified is
+  listed in `docs/uxmodel-feedback.md`.
+- Screenshots of desktop light and dark and of a phone-sized window, with pictures, models,
+  Markdown, HTML, text and unknown files.
+- The Electron app, launched through playwright-core: it starts its server, a CLI push opens at
+  once, the preload's bridge is there and Node is not, and navigation away is blocked.
+
+### Not checked
+
+- Real phones, Android's Back button, iOS, and a LAN connection through a firewall.
+- PDF, video and audio in the page (the code is there; no sample was pushed).
+- "Show in folder" itself, which opens a window on the desktop.
+- A library of thousands of artifacts in the page; the store's index was timed, the ramp was not.
+- Drags across a pushed page's frame, beyond the guard being in place.

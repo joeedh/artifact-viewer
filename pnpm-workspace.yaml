@@ -1,0 +1,4 @@
+# pnpm 12 reads postinstall permission from here, not from package.json
+allowBuilds:
+  esbuild: true
+  electron: true

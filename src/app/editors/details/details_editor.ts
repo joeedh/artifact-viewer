@@ -1,0 +1,175 @@
+import { simple, UIBase, type DataAPI, type DataStruct, type IContextBase } from "path.ux";
+
+import { fileUrl, type VersionInfo } from "../../../shared/protocol";
+import { desktopShell } from "../../core/shell";
+import { ToolPaths as T } from "../../core/toolpaths";
+import type { Artifact } from "../../model/library";
+import { ago, fileSize, fullTime } from "../../model/time";
+import { viewerCtx } from "../../ops/op_base";
+import { kindWord } from "../library/ramp_cell";
+import { PART_FLAGS } from "../library/library_editor";
+import { applyThemeVariables, bar, BASE_CSS, el, fillWithColumn, runTool } from "../parts";
+
+const CSS = `
+${BASE_CSS}
+.details { flex: 1 1 0; min-height: 0; overflow-y: auto; padding: 14px 16px 20px;
+  scrollbar-color: var(--edge) transparent; }
+h2 { margin: 0 0 8px; font-size: 1.5em; line-height: 1.15; font-weight: 680; font-stretch: 84%;
+  overflow-wrap: anywhere; }
+h3 { margin: 20px 0 6px; font-size: 1em; font-weight: 650; }
+.note { margin: 0 0 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
+dl { display: grid; grid-template-columns: max-content 1fr; gap: 4px 12px; margin: 0; }
+dt { color: var(--ink-dim); }
+dd { margin: 0; overflow-wrap: anywhere; }
+ul { margin: 0 -8px; padding: 0; list-style: none; }
+li > * { display: flex; justify-content: space-between; align-items: center; gap: 12px;
+  width: 100%; min-height: var(--row-height); padding: 2px 8px; border: 0; border-radius: 4px;
+  background: none; text-align: left; color: inherit; text-decoration: none; cursor: pointer; }
+li > *:hover { background: var(--field); }
+li > [aria-current="true"] { background: var(--mark); color: var(--ink-on-mark); }
+li .dim { flex: none; opacity: 0.8; font-variant-numeric: tabular-nums; }
+li .path { overflow-wrap: anywhere; min-width: 0; }
+`;
+
+const FILES_SHOWN = 200;
+
+/** The details of the open artifact: its note, where it came from, its versions and its files. */
+export class DetailsEditor<CTX extends IContextBase = IContextBase> extends simple.Editor<CTX> {
+  static STRUCT = `
+viewer.DetailsEditor {
+}
+`;
+
+  private readonly details = el("div", "details");
+  private shown = "";
+  private nextAges = 0;
+
+  static define() {
+    return {
+      tagname    : "artifact-details-x",
+      areaname   : "artifact_details",
+      uiname     : "Details",
+      description: "The open artifact's note, versions and files",
+      icon       : -1,
+      style      : "viewer",
+      flag       : PART_FLAGS,
+    };
+  }
+
+  static defineAPI(_api: DataAPI, st: DataStruct) {
+    return st;
+  }
+
+  override init() {
+    super.init();
+    applyThemeVariables(this);
+    const { container } = this;
+    fillWithColumn(container, this.getDefault("Rail") as string);
+    container.shadow.append(el("style", "", CSS), this.details);
+    // raw-listener: a press on a version runs a tool, declared as a family in the UX model
+    this.details.addEventListener("click", (e) => {
+      const row = (e.target as HTMLElement).closest<HTMLElement>("[data-version]");
+      if (row) {
+        void runTool(this.ctx, `artifact.show_version(version=${row.dataset.version})`);
+      }
+    });
+
+    const row = bar(container);
+    Object.assign(row.style, { flexWrap: "wrap", padding: "8px 12px 12px" });
+    row.tool(T.DOWNLOAD);
+    row.tool(desktopShell() ? T.SHOW_IN_FOLDER : T.OPEN_IN_BROWSER);
+    row.tool(T.COPY_NAME);
+  }
+
+  override update() {
+    super.update();
+    const { view, library } = viewerCtx(this.ctx);
+    const artifact = view.current;
+    const version = view.currentVersion;
+    const key = version ? `${version.token} ${view.versions.length}` : "";
+    if (key === this.shown && Date.now() < this.nextAges) {
+      return;
+    }
+    this.shown = key;
+    this.nextAges = Date.now() + 20_000;
+    if (!artifact || !version) {
+      this.details.replaceChildren();
+      return;
+    }
+    this.details.replaceChildren(
+      el("h2", "", version.title),
+      ...(version.note ? [el("p", "note", version.note)] : []),
+      facts(library.projectOf(artifact).label, artifact, version),
+      ...versionList(artifact, version),
+      ...fileList(version)
+    );
+  }
+
+  override copy() {
+    return UIBase.createElement(DetailsEditor.define().tagname) as DetailsEditor<CTX>;
+  }
+}
+
+function facts(project: string, artifact: Artifact, version: VersionInfo) {
+  const { info } = artifact;
+  const size = version.width ? `, ${version.width} × ${version.height}` : "";
+  const rows = [
+    ["Project", project],
+    ["Session", info.session.label],
+    ["Name", info.name],
+    ["Pushed", fullTime(version.time)],
+    [kindWord(version), fileSize(version.bytes) + size],
+  ];
+  const list = el("dl");
+  for (const [term, value] of rows) {
+    list.append(el("dt", "", term), el("dd", "", value));
+  }
+  return list;
+}
+
+function versionList(artifact: Artifact, open: VersionInfo) {
+  const { versions } = artifact.info;
+  if (versions.length < 2) {
+    return [];
+  }
+  const list = el("ul");
+  for (const version of versions.toReversed()) {
+    const button = el("button");
+    button.type = "button";
+    button.dataset.version = String(version.version);
+    button.setAttribute("aria-current", String(version === open));
+    button.append(
+      el("span", "", `Version ${version.version}`),
+      el("span", "dim", ago(version.time))
+    );
+    const item = el("li");
+    item.append(button);
+    list.append(item);
+  }
+  return [el("h3", "", "Versions"), list];
+}
+
+function fileList(version: VersionInfo) {
+  if (version.files.length < 2) {
+    return [];
+  }
+  const list = el("ul");
+  for (const file of version.files.slice(0, FILES_SHOWN)) {
+    const link = el("a");
+    link.href = fileUrl(version, file.path);
+    link.target = "_blank";
+    link.rel = "noopener";
+    link.append(el("span", "path", file.path), el("span", "dim", fileSize(file.size)));
+    const item = el("li");
+    item.append(link);
+    list.append(item);
+  }
+  const more = version.files.length - FILES_SHOWN;
+  return [
+    el("h3", "", "Files"),
+    list,
+    ...(more > 0 ? [el("p", "", `And ${more.toLocaleString()} more.`)] : []),
+  ];
+}
+
+simple.Editor.register(DetailsEditor);

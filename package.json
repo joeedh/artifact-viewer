@@ -1,0 +1,48 @@
+{
+  "name": "artifact-viewer",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Shows the images, 3D models and files that Claude sessions push to it.",
+  "engines": {
+    "node": ">=22"
+  },
+  "main": "dist/electron/main.cjs",
+  "bin": {
+    "artifact": "dist/cli.mjs"
+  },
+  "devDependencies": {
+    "@fontsource-variable/archivo": "^5.3.1",
+    "@pathtx/prettier": "3.10.0-dev",
+    "@types/mdast": "^4.0.4",
+    "@types/node": "^26.6.12",
+    "@types/three": "^0.187.0",
+    "@types/ws": "^8.18.2",
+    "electron": "^45.8.2",
+    "esbuild": "^0.28.2",
+    "lintrix": "0.2.0",
+    "mdast-util-from-markdown": "^2.1.0",
+    "mdast-util-frontmatter": "^2.0.1",
+    "mdast-util-gfm": "^3.1.0",
+    "mdast-util-to-markdown": "^2.2.6",
+    "micromark-extension-frontmatter": "^2.0.0",
+    "micromark-extension-gfm": "^3.0.0",
+    "nstructjs": "^0.8.12",
+    "playwright-core": "1.63.0",
+    "three": "^0.187.0",
+    "typescript": "^7.1.2",
+    "vitest": "^5.1.2",
+    "ws": "^8.23.4"
+  },
+  "scripts": {
+    "build": "node buildtools/build.mjs",
+    "watch": "node buildtools/build.mjs --watch",
+    "start": "electron .",
+    "serve": "node dist/server.mjs",
+    "typecheck": "tsc --noEmit",
+    "lint": "lintrix .",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "test": "vitest run"
+  }
+}

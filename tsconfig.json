@@ -1,0 +1,27 @@
+{
+  "compilerOptions": {
+    "target"                    : "ES2022",
+    "module"                    : "ES2022",
+    "moduleResolution"          : "bundler",
+    "strict"                    : true,
+    "esModuleInterop"           : true,
+    "allowImportingTsExtensions": true,
+    "allowJs"                   : true,
+    "checkJs"                   : false,
+    "jsx"                       : "react",
+    "jsxFactory"                : "jsx",
+    "jsxFragmentFactory"        : "Fragment",
+    "noEmit"                    : true,
+    "skipLibCheck"              : true,
+    "lib"                       : ["esnext", "DOM", "DOM.Iterable", "esnext.disposable"],
+    "types"                     : ["node"],
+    "paths": {
+      "path.ux"                    : ["./vendor/path.ux/scripts/pathux.ts"],
+      "path.ux/uxadapter"          : ["./vendor/path.ux/scripts/uxadapter/index.ts"],
+      "path.ux/uxadapter/input_tap": ["./vendor/path.ux/scripts/uxadapter/input_tap.ts"],
+      "path.ux/*"                  : ["./vendor/path.ux/*"]
+    }
+  },
+  "include"        : ["src/**/*.ts", "tests/**/*.ts", "buildtools/**/*.mjs"],
+  "exclude"        : ["node_modules", "dist", "vendor"]
+}

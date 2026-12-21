@@ -1,0 +1,28 @@
+@font-face {
+  font-family: "Archivo";
+  src: url("@fontsource-variable/archivo/files/archivo-latin-wdth-normal.woff2") format("woff2");
+  font-weight: 100 900;
+  font-stretch: 62% 125%;
+  font-display: block;
+}
+
+html,
+body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  overscroll-behavior: none;
+  background: #c8d2d7;
+}
+
+@media (prefers-color-scheme: dark) {
+  html,
+  body {
+    background: #172023;
+  }
+}
+
+/* a frame swallows the moves of a drag that crosses it, so it lets them through meanwhile */
+body[data-dragging] iframe {
+  pointer-events: none;
+}
