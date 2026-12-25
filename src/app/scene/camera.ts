@@ -40,6 +40,11 @@ function angles([x, y, z]: Vec3): Direction {
   return [Math.atan2(x, z), Math.atan2(y, Math.hypot(x, z))];
 }
 
+/** Turns a point from the drawing's axes back to the scene's. */
+export function toScene([x, y, z]: Vec3, up: UpAxis): Vec3 {
+  return up === "z" ? [x, -z, y] : [x, y, z];
+}
+
 /** Reads a side, a join such as `front-left-top`, or yaw and pitch in degrees. */
 export function directionOf(from: string | [number, number]): Direction {
   if (typeof from !== "string") {
@@ -74,6 +79,45 @@ const dot = (points: ArrayLike<number>, i: number, [x, y, z]: Vec3) =>
 export function reach(fov: number, aspect: number): { across: number; up: number } {
   const half = Math.tan((fov / 2) * DEGREE);
   return { across: half * Math.max(1, aspect), up: half * Math.max(1, 1 / aspect) };
+}
+
+export interface Point {
+  readonly x: number;
+  readonly y: number;
+}
+
+/** The person's own zoom and pan over the camera, in CSS pixels. */
+export interface Offset {
+  readonly scale: number;
+  readonly x: number;
+  readonly y: number;
+}
+
+export const NO_OFFSET: Offset = { scale: 1, x: 0, y: 0 };
+
+/** Where a camera is. */
+export function eyeOf({ target, yaw, pitch, distance }: Orbit): Vec3 {
+  const { back } = axesOf(yaw, pitch);
+  return target.map((n, i) => n + back[i] * distance) as Vec3;
+}
+
+/** Where a point falls in a picture of this size, or undefined for one behind the camera. */
+export function project(
+  point: Vec3,
+  orbit: Orbit,
+  { width, height }: { width: number; height: number },
+  offset = NO_OFFSET
+): Point | undefined {
+  const { right, up, back } = axesOf(orbit.yaw, orbit.pitch);
+  const away = point.map((n, i) => n - orbit.target[i]);
+  const depth = orbit.distance - dot(away, 0, back);
+  if (depth <= orbit.distance * 1e-4) {
+    return undefined;
+  }
+  const view = reach(orbit.fov, width / height);
+  const x = ((dot(away, 0, right) / (depth * view.across) + 1) / 2) * width;
+  const y = ((1 - dot(away, 0, up) / (depth * view.up)) / 2) * height;
+  return { x: x * offset.scale + offset.x, y: y * offset.scale + offset.y };
 }
 
 /** A camera that stands on the given side and shows all of `points`, three numbers for each. */

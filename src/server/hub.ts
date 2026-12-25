@@ -1,9 +1,12 @@
 import type { RawData, WebSocket } from "ws";
 
 import {
+  MAX_SHOT,
   MAX_THUMB,
   PROTOCOL_VERSION,
+  type AnswerMessage,
   type ArtifactInfo,
+  type AskMessage,
   type ClientMessage,
   type HelloMessage,
   type PushMessage,
@@ -16,6 +19,7 @@ import {
   type ThumbMessage,
 } from "../shared/protocol";
 import type { SceneStep } from "../shared/scene";
+import { Asks, readQuestion, type Page, type Patience } from "./asks";
 import type { Incoming, Upload } from "./incoming";
 import { readFiles, readHeading, readPush, readUp } from "./push_request";
 import { Refused } from "./refused";
@@ -28,11 +32,15 @@ const UPLOAD_SILENCE = 30_000;
 const NEWS_WAIT = 1000;
 /** About how many characters of steps one message carries. */
 const LOG_PART = 1024 * 1024;
+/** How many bytes of a picture one message carries. */
+const PICTURE_PART = 1024 * 1024;
 
 export interface HubOptions {
   store: Store;
   /** How long an upload may go without a byte, in milliseconds. */
   uploadSilence?: number;
+  /** How long pages may take to answer an agent's question. */
+  askPatience?: Patience;
   /** How other devices can reach the viewer, asked again for each viewer that says hello. */
   reach?: () => Reach;
 }
@@ -42,8 +50,10 @@ export class Hub {
   private readonly connections = new Set<Connection>();
   private readonly pings: NodeJS.Timeout;
   private readonly news = new Map<string, NodeJS.Timeout>();
+  readonly asks: Asks;
 
   constructor(readonly options: HubOptions) {
+    this.asks = new Asks(options.askPatience);
     this.pings = setInterval(() => this.connections.forEach((c) => c.ping()), PING_EVERY);
     this.pings.unref();
   }
@@ -51,7 +61,14 @@ export class Hub {
   add(socket: WebSocket) {
     const connection = new Connection(this, socket);
     this.connections.add(connection);
-    socket.on("close", () => this.connections.delete(connection));
+    socket.on("close", () => {
+      this.connections.delete(connection);
+      this.asks.drop(connection);
+    });
+  }
+
+  get pages(): Iterable<Page> {
+    return this.connections;
   }
 
   announce(artifact: ArtifactInfo) {
@@ -88,6 +105,7 @@ export class Hub {
   async close() {
     clearInterval(this.pings);
     this.news.forEach((timer) => clearTimeout(timer));
+    this.asks.close();
     await Promise.all([...this.connections].map((c) => c.end()));
   }
 }
@@ -99,12 +117,23 @@ interface Receiving {
   finish(): Promise<void>;
 }
 
-class Connection {
+/** A picture on its way from a page. */
+interface Picture {
+  ref: string;
+  report: AnswerMessage["report"];
+  left: number;
+  /** Undefined when nobody wants it, and its bytes are only read past. */
+  parts: Buffer[] | undefined;
+}
+
+class Connection implements Page {
   /** The scene this page has open, once it has been sent the steps so far. */
   watching: { id: string; version: number } | undefined;
   private hello: HelloMessage | undefined;
   private upload: Receiving | undefined;
   private silence: NodeJS.Timeout | undefined;
+  private picture: Picture | undefined;
+  private visible = false;
   private alive = true;
   // messages are handled one at a time, in order, though each waits on the disk
   private queue: Promise<void> = Promise.resolve();
@@ -136,6 +165,16 @@ class Connection {
     if (this.socket.readyState === this.socket.OPEN) {
       this.socket.send(JSON.stringify(message));
     }
+  }
+
+  // what is in view draws soonest, and a phone may be asleep
+  rank(id: string, version: number) {
+    const shell = this.isViewer ? this.hello?.shell : undefined;
+    if (shell === undefined) {
+      return undefined;
+    }
+    const isOpen = this.watching?.id === id && this.watching.version === version;
+    return (shell === "phone" ? 4 : 0) + (this.visible ? 0 : 2) + (isOpen ? 0 : 1);
   }
 
   ping() {
@@ -170,6 +209,7 @@ class Connection {
     switch (message?.type) {
       case "hello":
         this.hello = message;
+        this.visible = message.visible === true;
         this.send({ type: "welcome", protocol: PROTOCOL_VERSION });
         if (this.isViewer) {
           this.send({ type: "reach", ...(this.hub.options.reach?.() ?? { lan: false }) });
@@ -190,6 +230,15 @@ class Connection {
         break;
       case "scene-step":
         await this.answer(ref, () => this.sceneStep(message, ref));
+        break;
+      case "ask":
+        await this.answer(ref, () => this.ask(message, ref));
+        break;
+      case "answer":
+        this.takeAnswer(message);
+        break;
+      case "visible":
+        this.visible = message.visible === true;
         break;
       case "scene-open":
         await this.answer(undefined, () => this.openScene(message));
@@ -264,7 +313,9 @@ class Connection {
     if (!this.isViewer) {
       throw new Refused("not-allowed", "Only a viewer opens a scene.");
     }
-    this.watching = undefined;
+    if (!message.once) {
+      this.watching = undefined;
+    }
     const { version } = message;
     const { id, scene } = this.findScene(String(message.id), version);
     let from = Number.isSafeInteger(message.from) ? Math.max(1, message.from) : 1;
@@ -275,7 +326,58 @@ class Connection {
         from += part.length;
       }
     } while (from <= scene.count);
-    this.watching = { id, version };
+    if (!message.once) {
+      this.watching = { id, version };
+    }
+  }
+
+  // answers later, and not in this message's turn. The socket is not read during a turn, so its
+  // pongs would be missed, and the ping check would drop an agent that waits for a slow page
+  private async ask(message: AskMessage, ref: string) {
+    const { version } = message;
+    const { id, scene } = this.findScene(idOf(readHeading(message, this.hello)), version);
+    const question = { type: "ask", id, version, ...readQuestion(message, scene.count) } as const;
+    this.hub.asks
+      .ask(question, () => this.hub.pages)
+      .then(
+        ({ report, data }) => {
+          this.send({ type: "answer", ref, report, bytes: data?.length ?? 0 });
+          for (let at = 0; at < (data?.length ?? 0); at += PICTURE_PART) {
+            this.socket.send(data!.subarray(at, at + PICTURE_PART));
+          }
+        },
+        (error: unknown) => this.refuse(error, ref)
+      );
+  }
+
+  private takeAnswer({ ref, report, bytes = 0, error }: AnswerMessage) {
+    const { asks } = this.hub;
+    if (error !== undefined || typeof report !== "object" || report === null) {
+      asks.answer(this, ref, new Refused("failed", String(error ?? "The page gave no answer.")));
+    } else if (bytes === 0) {
+      asks.answer(this, ref, { report });
+    } else if (!(Number.isSafeInteger(bytes) && bytes > 0)) {
+      throw new Refused("bad-message", '"bytes" must be a whole number.');
+    } else {
+      if (bytes > MAX_SHOT) {
+        const why = "The picture is larger than 64 MB. Ask for a smaller one.";
+        asks.answer(this, ref, new Refused("too-large", why));
+      }
+      const parts = asks.awaits(this, ref) ? [] : undefined;
+      this.picture = { ref, report, left: bytes, parts };
+    }
+  }
+
+  private takePicture(picture: Picture, bytes: Buffer) {
+    picture.parts?.push(bytes);
+    picture.left -= bytes.length;
+    if (picture.left <= 0) {
+      this.picture = undefined;
+      if (picture.parts) {
+        const data = Buffer.concat(picture.parts);
+        this.hub.asks.answer(this, picture.ref, { report: picture.report!, data });
+      }
+    }
   }
 
   private findScene(id: string, version: number): { id: string; scene: Scene } {
@@ -308,6 +410,10 @@ class Connection {
   }
 
   private async receive(bytes: Buffer) {
+    if (this.picture) {
+      this.takePicture(this.picture, bytes);
+      return;
+    }
     if (!this.upload) {
       // the rest of a push that was refused; the sender has been told why
       return;

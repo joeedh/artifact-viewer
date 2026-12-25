@@ -50,6 +50,10 @@ export class Surface implements Part<MaterialLook> {
     };
   }
 
+  isOf(mesh: THREE.Object3D): boolean {
+    return this.mesh === mesh;
+  }
+
   show(look: MaterialLook, textureOf: (asset: string) => THREE.Texture | undefined) {
     if (look === this.shown) {
       return;

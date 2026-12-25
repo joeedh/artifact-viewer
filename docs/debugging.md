@@ -73,3 +73,14 @@ took real effort to find, or when you learn a diagnostic technique worth reusing
 - **Fix:** `model_load.ts` finds the material through the mesh's `meshes` and `primitives` numbers in the file.
 - **How to spot it next time:** test each kind of primitive alone. A test that counted the pixels of a decal and a line together
   passed, since the decal had nearly all of them.
+
+### The page crashes when a test minimises its window
+
+- **Symptom:** with a scene open, in Playwright's Chromium 153, the page dies a second or two after its window is minimised:
+  `Target.targetCrashed`, error code -2147483645. An agent's shot then fails with "The page that was asked was closed."
+- **Cause:** not known. That code is a failed check inside Chromium. It still happens without the notes' canvas, and without
+  the WebGL canvas. A page with no artifact open does not crash.
+- **Where it does not happen:** Electron 45 (Chrome 156) and Chrome 159, so there is no fix in the viewer.
+- **How to spot it next time:** try the same thing in Electron or an installed Chrome before looking for the bug here.
+- Playwright's own pages report `document.hidden` as false even when minimised, so they never show this. Start Chromium
+  yourself and use a bare DevTools socket. An address on its command line may never load; use `Page.navigate`.

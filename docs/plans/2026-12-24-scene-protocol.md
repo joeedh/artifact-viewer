@@ -1,6 +1,6 @@
 # 3D scenes an agent can narrate
 
-Status: **stages 1 and 2 are built, 2026-12-24; stages 3 to 6 are not.** The pressure test's results are at the end, and
+Status: **stages 1 to 3 are built, 2026-12-24; stages 4 to 6 are not.** The pressure test's results are at the end, and
 what changed while building is after them.
 
 ## What it is
@@ -163,10 +163,10 @@ As an agent writes it for the CLI:
 ### Notes and render settings
 
 - **notes**: `{ at, text }`. Text is plain, at most 280 characters. `at` is one of:
-  - `{ node, point }`, in the node's own coordinates.
+  - `{ node, point }`, in the node's own coordinates. For a whole model, those are the coordinates of its file.
   - `{ node, vertex }`.
-  - `{ node }`: where the line from the camera to the middle of the node's bounds first meets it, found again each time
-    the camera comes to rest.
+  - `{ node }`: the middle of the node's bounds. On screen that is the same place as the point of the surface in front of
+    it, so nothing has to look for that point.
   - `{ point }`, in scene coordinates.
 - **render**: `exposure`, `background`, `environment` (its strength), `key` (the key light's direction and strength).
 
@@ -212,19 +212,21 @@ Two independent things, and neither changes the other:
 ## Notes on screen
 
 - A bubble with a line and arrowhead to its point. The point follows the node.
-- `layoutNotes(anchors, sizes, view)` is a pure function of a step's end. It tries eight places round each point and takes
-  the one that overlaps least. In a transition, bubbles glide from one step's places to the next's.
+- `arrange(notes, view, lettering)` is a pure function of a step's end. It tries eight directions round each point, at four
+  distances, and takes the best place. Bubbles never overlap. In a transition, bubbles glide from one step's places to the next's.
 - While the user orbits, bubbles keep their places. They are laid out again, and glide, when the view comes to rest.
 - A point behind something has a dimmed arrow. This is a ray cast once the camera rests, one note a frame, as each takes
   up to 65 ms on a million triangles.
-- On a phone, or when bubbles cannot fit, the rest shrink to numbered dots with their text in the caption.
-- Live bubbles are DOM elements set with `textContent`. A screenshot paints the same layout on a 2D canvas, since the
-  DOM is not in a WebGL picture.
+- When bubbles cannot fit, or there are more than 20, the rest shrink to numbered dots with their texts in a list. The list
+  is at the bottom, or at the top if it hides fewer points there.
+- The screen and a screenshot are painted by the same code on a 2D canvas. A list that only screen readers get has the
+  same texts.
+- A note whose point is outside the view is not drawn.
 
 ## Screenshots and inspect
 
 - Only a page can draw, so the server passes the question to one and passes the answer back.
-- `ask { ref, id, version, what: "shot" | "inspect", step?, width?, height?, notes? }`.
+- `ask { ref, name, version, what: "shot" | "inspect", step?, width?, height?, notes? }`.
   - `step` defaults to the newest, and the size to 1280 by 800, at most 4,096 a side.
   - The camera is always the agent's. The background is `render.background`, else the stage's grey.
 - The hub handles an `ask` **outside** its one-at-a-time queue. The socket is paused while a queued message is
@@ -238,7 +240,7 @@ Two independent things, and neither changes the other:
   leaves out tone mapping there.
 - A page that does not have the scene open loads it off screen for the shot.
 - It must work with the window minimised or covered, so it does not wait on `requestAnimationFrame`.
-- The answer to a shot lists each note as shown, hidden or off screen, and the problems. The agent can then correct
+- The answer to a shot lists each note as `shown`, `behind` or `off-screen`, and the problems. The agent can then correct
   itself without judging it from pixels.
 - `inspect` answers addresses, bounds, vertex and triangle counts, attributes and materials.
 
@@ -259,6 +261,7 @@ New messages on `/ws`. `PROTOCOL_VERSION` stays 1.
 - Page to server:
   - `scene-open { id, version, from }`, sent again after each reconnect. The answer is `scene-log { id, version, from, steps, total }` in
     parts of at most 1 MB, and then `scene-step { id, version, index, step }` for each new one.
+  - `once: true` in a `scene-open` asks for the log alone, and leaves the page following the scene it has open.
   - A page drops what is not for the scene it has open, and asks again from its last index when one is missing.
   - `hello` gains `shell: "electron" | "desktop" | "phone"`, and `visible { visible }` follows each change.
 - `ask` goes to one page, with an id the server made. Only that page's answer to it is accepted.
@@ -296,7 +299,9 @@ New messages on `/ws`. `PROTOCOL_VERSION` stays 1.
     through it.
   - `assets.ts` loads and keeps assets, dropping the least recently used over 512 MB, but never one that the state on
     screen uses. Dropped ones load again when scrubbed to; until then the last picture stays.
-  - `scene_body.ts` is a `StageBody`; `shot.ts` answers asks.
+  - `anchors.ts` finds a note's point and what covers it, `note_paint.ts` draws notes, and `note_layer.ts` keeps those on
+    the screen.
+  - `scene_body.ts` is a `StageBody`. `studio.ts` answers asks, with `shot.ts` and `inspect.ts`.
 - `src/app/editors/viewer/scene_bar.ts` and `timeline.ts` are the bar under the stage.
 - The step's types are in `src/shared/scene.ts` and its checker in `src/shared/scene_check.ts`, for the server and the CLI.
 - `ModelScene` stays as it is for pushed models. Its file loading moves to `stage/model_load.ts`, which both use.
@@ -426,3 +431,32 @@ screen, and playback that never catches up.
 ### Not yet tested
 
 - A real phone, other GPUs, a lost WebGL context, and large models.
+
+## Changed while building stage 3
+
+- **What covers a point** is anything nearer by more than 0.5 % of the distance, at least half opaque and not a wireframe. A
+  note on a whole node is not covered by that node itself. A hidden node counts as `behind`.
+- **Bubbles never overlap.** An early version allowed 2 %, and it showed.
+- **Notes settle** 150 ms after the user stops moving the view, and glide for 250 ms.
+- **Shots have one light style**, whatever the user's theme, so the same question gives the same bytes. Lettering grows
+  with the picture above 800 pixels on its shorter side.
+- **Whom the server asks:** only pages whose `hello` has `shell`, since older ones cannot answer. Phones come last, then hidden
+  pages, then those without the scene open. A page that refuses or closes is passed over at once.
+- **A scene drawn off screen** is kept for a minute, so the next shot of it is quick.
+- **`shot` and `inspect`** print JSON. In it a shot's note also says whether it was drawn as a `bubble` or a `number`.
+- **An OBJ added after a scene was opened** lost its materials, because the page's list of files was older. The page now takes
+  the `.mtl` name from the OBJ itself.
+
+### Tested
+
+- Layout, projection, the order in which pages are asked, late and wrong answers, a 17 MB picture, and the CLI.
+- In Chromium's software renderer: every status, a shot that leaves the screen's pixels as they were, a scene that is not
+  open, notes that go back to the same pixels after an orbit, Z-up scenes, and OBJ materials.
+- Once, by scripts that were not kept, in Electron 45 with its window minimised: a shot takes 0.2 to 1.2 s, for the open scene
+  and for another one, also after almost 8 minutes.
+
+### Not yet tested
+
+- A real phone, other GPUs, a lost WebGL context, and large models. A covering check there may take 65 ms a note.
+- **Still unexplained:** the front tab that once gave no answer. It did not happen again.
+- Playwright's Chromium 153 crashes when minimised with a scene open; see `docs/debugging.md`.

@@ -14,7 +14,11 @@ export class NodePart implements Part<NodeLook> {
   constructor(
     readonly model: string,
     readonly address: string,
-    readonly object: THREE.Object3D
+    readonly object: THREE.Object3D,
+    /** What a note's point is measured in: the file's own coordinates, for a whole model. */
+    readonly inside = object,
+    /** The meshes, lines and points it draws itself, and not those of the nodes in it. */
+    readonly drawn: readonly Drawn[] = []
   ) {
     const { visible, position, quaternion, scale } = object;
     this.shown = this.base = {
@@ -63,13 +67,13 @@ export class SceneModel {
     const nodeNames = addressesFor(id, file.nodes.names);
     const materialNames = addressesFor(id, file.materials.names);
     this.materials = new Set(materialNames);
-    this.addNode(id, this.object);
+    this.addNode(id, this.object, drawnBy(this.object, file.nodes.of), upright);
     for (const [object, index] of file.nodes.of) {
-      this.addNode(nodeNames[index], object);
       // the loader makes a mesh of its own for each primitive
       const meshes = drawnBy(object, file.nodes.of);
+      this.addNode(nodeNames[index], object, meshes);
       if (meshes.length > 1) {
-        meshes.forEach((mesh, i) => this.addNode(`${nodeNames[index]}:${i}`, mesh));
+        meshes.forEach((mesh, i) => this.addNode(`${nodeNames[index]}:${i}`, mesh, [mesh]));
       }
     }
 
@@ -123,8 +127,13 @@ export class SceneModel {
     this.object.children[0].rotation.x = (quarter * Math.PI) / 2;
   }
 
-  private addNode(address: string, object: THREE.Object3D) {
-    this.nodes.set(address, new NodePart(this.key, address, object));
+  private addNode(
+    address: string,
+    object: THREE.Object3D,
+    drawn: readonly Drawn[],
+    inside = object
+  ) {
+    this.nodes.set(address, new NodePart(this.key, address, object, inside, drawn));
   }
 }
 

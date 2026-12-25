@@ -39,16 +39,23 @@ export async function loadModelFile(version: VersionInfo, path: string): Promise
     case "obj": {
       const loader = new OBJLoader();
       const folder = path.slice(0, path.lastIndexOf("/") + 1);
-      const library = version.files.find(
+      const text = (await new THREE.FileLoader().loadAsync(url)) as string;
+      const named = /^mtllib\s+(.+?)\s*$/m.exec(text)?.[1].replace(/^\.\//, "");
+      const listed = version.files.find(
         (file) => extensionOf(file.path) === "mtl" && file.path.startsWith(folder)
       );
-      if (library) {
-        const materials = await new MTLLoader().loadAsync(fileUrl(version, library.path));
+      // the list may be older than a file that a scene has just been given
+      const library = listed?.path ?? (named === undefined ? undefined : folder + named);
+      const materials =
+        library === undefined
+          ? undefined
+          : await new MTLLoader().loadAsync(fileUrl(version, library)).catch(() => undefined);
+      if (materials) {
         materials.preload();
         loader.setMaterials(materials);
       }
-      const root = await loader.loadAsync(url);
-      if (!library) {
+      const root = loader.parse(text);
+      if (!materials) {
         root.traverse((object) => {
           if (object instanceof THREE.Mesh) {
             object.material = plainMaterial(object.geometry as THREE.BufferGeometry);

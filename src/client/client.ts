@@ -4,11 +4,13 @@ import { WebSocket } from "ws";
 import type {
   ClientMessage,
   HelloMessage,
+  AskMessage,
   ServerMessage,
   SessionRef,
   UpAxis,
 } from "../shared/protocol";
 import type { SceneStep } from "../shared/scene";
+import type { SceneReport, ShotReport } from "../shared/scene_report";
 import type { Bundle } from "./bundle";
 
 const CHUNK = 1024 * 1024;
@@ -31,7 +33,12 @@ type Answer<T extends ServerMessage["type"]> = Extract<ServerMessage, { type: T 
 
 export type Pushed = Omit<Answer<"pushed">, "type" | "ref">;
 
-type Waiting = { done(message: ServerMessage): void; failed(error: Error): void };
+/** A message, with the picture that came after it where one did. */
+type Received = ServerMessage & { data?: Buffer };
+type Waiting = { done(message: Received): void; failed(error: Error): void };
+
+/** What to draw, where it is not the newest step at 1280 by 800 with its notes. */
+export type ShotOptions = Pick<AskMessage, "step" | "width" | "height" | "notes">;
 
 // a message that expects an answer, still without its ref
 type Unsent<M> = M extends { ref: string } ? Omit<M, "ref"> : never;
@@ -41,12 +48,20 @@ type Request = Unsent<ClientMessage>;
 export class ViewerClient {
   private readonly waiting = new Map<string, Waiting>();
   private refs = 0;
+  /** A picture whose bytes are still coming. */
+  private picture: { message: Received; left: number; parts: Buffer[] } | undefined;
 
   private constructor(
     private readonly socket: WebSocket,
     private readonly patience: number
   ) {
-    socket.on("message", (data) => this.receive(JSON.parse(String(data)) as ServerMessage));
+    socket.on("message", (data, isBinary) => {
+      if (isBinary) {
+        this.receivePart(data as Buffer);
+      } else {
+        this.receive(JSON.parse(String(data)) as ServerMessage);
+      }
+    });
     socket.on("close", () => this.failAll(new Error("The viewer closed the connection.")));
     socket.on("error", (error) => this.failAll(error));
   }
@@ -107,11 +122,51 @@ export class ViewerClient {
     return answer.index;
   }
 
+  /** Has a page of the viewer draw a scene as a PNG, through the agent's camera. */
+  async shot(
+    scene: SceneRef,
+    options: ShotOptions = {}
+  ): Promise<{ png: Buffer; report: ShotReport }> {
+    const { data, report } = await this.ask("answer", {
+      type: "ask",
+      what: "shot",
+      ...scene,
+      ...options,
+    });
+    if (!data) {
+      throw new Error("The viewer sent no picture.");
+    }
+    return { png: data, report: report as ShotReport };
+  }
+
+  /** Lists what is in a scene, with the addresses that steps use. */
+  async inspect(scene: SceneRef, step?: number): Promise<SceneReport> {
+    const request = { type: "ask", what: "inspect", ...scene } as const;
+    const answer = await this.ask("answer", step === undefined ? request : { ...request, step });
+    return answer.report as SceneReport;
+  }
+
   close() {
     this.socket.close();
   }
 
-  private receive(message: ServerMessage) {
+  private receivePart(bytes: Buffer) {
+    const { picture } = this;
+    if (picture) {
+      picture.parts.push(bytes);
+      picture.left -= bytes.length;
+      if (picture.left <= 0) {
+        this.picture = undefined;
+        this.receive({ ...picture.message, data: Buffer.concat(picture.parts) });
+      }
+    }
+  }
+
+  private receive(message: Received) {
+    if (message.type === "answer" && message.bytes > 0 && !message.data) {
+      this.picture = { message, left: message.bytes, parts: [] };
+      return;
+    }
     let ref = message.type === "welcome" ? "hello" : "ref" in message ? message.ref : undefined;
     if (message.type === "error" && !ref) {
       // an older viewer refuses a message it does not know without saying which one
@@ -129,7 +184,7 @@ export class ViewerClient {
     type: T,
     request: Request,
     bundle?: Bundle
-  ): Promise<Answer<T>> {
+  ): Promise<Answer<T> & { data?: Buffer }> {
     const ref = `${request.type}-${++this.refs}`;
     let answered = false;
     const reply = this.reply(ref).finally(() => (answered = true));
@@ -149,7 +204,7 @@ export class ViewerClient {
     if (answer.type !== type) {
       throw new Error(`The viewer answered with "${answer.type}" in place of "${type}".`);
     }
-    return answer as Answer<T>;
+    return answer as Answer<T> & { data?: Buffer };
   }
 
   private async sendFiles(bundle: Bundle | undefined, stopped: () => boolean) {
@@ -173,11 +228,11 @@ export class ViewerClient {
     }
   }
 
-  private reply(ref: string): Promise<ServerMessage> {
+  private reply(ref: string): Promise<Received> {
     return new Promise((done, failed) => this.waiting.set(ref, { done, failed }));
   }
 
-  private async inTime(reply: Promise<ServerMessage>): Promise<ServerMessage> {
+  private async inTime(reply: Promise<Received>): Promise<Received> {
     let timer: NodeJS.Timeout | undefined;
     const late = new Promise<never>((_, failed) => {
       timer = setTimeout(() => failed(new Error("The viewer did not answer.")), this.patience);

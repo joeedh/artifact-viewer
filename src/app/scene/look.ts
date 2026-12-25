@@ -41,6 +41,22 @@ export interface RenderLook {
   readonly keyStrength: number;
 }
 
+/** The point a note points at. */
+export interface NoteAnchor {
+  /** Where it is in the drawing as it was last drawn. */
+  now(): Vec3;
+  /** Where it is in the drawing once its step has come to rest. */
+  readonly rest: Vec3;
+  /** Whether something covers it, seen from `eye`, in the drawing as it was last drawn. */
+  isBehind(eye: Vec3): boolean;
+}
+
+export interface NoteLook {
+  readonly text: string;
+  readonly anchor: NoteAnchor;
+  readonly opacity: number;
+}
+
 /** A node or a surface that a scene can change, and how the file has it. */
 export interface Part<T> {
   /** The model it is in, as `Look.models` names it. */
@@ -55,6 +71,7 @@ export interface Look {
   readonly surfaces: ReadonlyMap<Part<MaterialLook>, MaterialLook>;
   readonly render: RenderLook;
   readonly orbit: Orbit;
+  readonly notes: ReadonlyMap<string, NoteLook>;
   /** What the scene asks for and cannot have, in words. */
   readonly problems: readonly string[];
 }
@@ -110,6 +127,27 @@ function mixRender(a: RenderLook, b: RenderLook, t: number): RenderLook {
   };
 }
 
+type Notes = Look["notes"];
+
+function mixNotes(a: Notes, b: Notes, t: number): Notes {
+  const mixed = new Map<string, NoteLook>();
+  for (const [id, to] of b) {
+    const from = a.get(id);
+    if (!from) {
+      mixed.set(id, { ...to, opacity: to.opacity * t });
+      continue;
+    }
+    const anchor = { ...to.anchor, now: () => mixVec(from.anchor.now(), to.anchor.now(), t) };
+    mixed.set(id, { ...to, anchor, opacity: lerp(from.opacity, to.opacity, t) });
+  }
+  for (const [id, from] of a) {
+    if (!b.has(id)) {
+      mixed.set(id, { ...from, opacity: from.opacity * (1 - t) });
+    }
+  }
+  return mixed;
+}
+
 function mixParts<T>(
   a: Look,
   b: Look,
@@ -155,6 +193,7 @@ export function mixLooks(a: Look, b: Look, t: number): Look {
     render  : mixRender(a.render, b.render, t),
     // from an empty scene there is nothing to move the camera past
     orbit   : a.models.size === 0 ? b.orbit : mixOrbits(a.orbit, b.orbit, t),
+    notes   : mixNotes(a.notes, b.notes, t),
     problems: b.problems,
   };
 }

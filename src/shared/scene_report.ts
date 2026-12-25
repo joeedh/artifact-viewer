@@ -1,0 +1,59 @@
+import type { UpAxis } from "./protocol";
+import type { Vec3 } from "./scene";
+
+// what a page answers when an agent asks about a scene
+
+/** What became of one note in a picture. */
+export interface NoteReport {
+  id: string;
+  /** `behind`: something covers its point. `off-screen`: its point is outside, so it is not drawn. */
+  status: "shown" | "behind" | "off-screen";
+  /** A note with no room for its bubble is a number at its point, with its text in a list. */
+  drawn?: "bubble" | "number";
+}
+
+export interface ShotReport {
+  step: number;
+  width: number;
+  height: number;
+  notes: NoteReport[];
+  /** What the scene asks for and cannot have, in words. */
+  problems: string[];
+}
+
+/** The least and the greatest corner of a box, in the scene's coordinates. */
+export type Bounds = [Vec3, Vec3];
+
+export interface PartReport {
+  address: string;
+  /** Undefined for a part that draws nothing, itself or below it. */
+  bounds?: Bounds;
+  /** False for a part that is hidden, itself or by what it is in. */
+  visible?: false;
+  /** For a part that draws one mesh of its own. */
+  vertices?: number;
+  triangles?: number;
+  attributes?: string[];
+  material?: string;
+  /** How many meshes it draws, where there are several. Each has an address of its own. */
+  meshes?: number;
+}
+
+export interface ModelReport {
+  file: string;
+  bounds?: Bounds;
+  /** The addresses that a step's `materials` takes. */
+  materials: string[];
+  parts: PartReport[];
+  /** How many parts were left out of a very long list. */
+  leftOut?: number;
+}
+
+export interface SceneReport {
+  step: number;
+  up: UpAxis;
+  bounds?: Bounds;
+  camera: { position: Vec3; target: Vec3; fov: number };
+  models: Record<string, ModelReport>;
+  problems: string[];
+}

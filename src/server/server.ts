@@ -5,6 +5,7 @@ import { WebSocketServer } from "ws";
 import { DEFAULT_PORT, MAX_FRAME } from "../shared/protocol";
 import { loadKey, mayEnter, ownOrigin } from "./access";
 import { makeHttpHandler } from "./http";
+import type { Patience } from "./asks";
 import { Hub } from "./hub";
 import { takeLock } from "./lock";
 import { Store } from "./store";
@@ -17,6 +18,7 @@ export interface ServerOptions {
   /** Listen on every network interface, not on this machine alone. */
   lan?: boolean;
   uploadSilence?: number;
+  askPatience?: Patience;
 }
 
 export interface ViewerServer {
@@ -91,7 +93,12 @@ export async function startServer(options: ServerOptions): Promise<ViewerServer>
       const tailscale = address && `http://${address}:${port}/?key=${key}`;
       return { lan: options.lan === true, ...(tailscale ? { tailscale } : {}) };
     };
-    const hub = new Hub({ store, uploadSilence: options.uploadSilence, reach });
+    const hub = new Hub({
+      store,
+      uploadSilence: options.uploadSilence,
+      askPatience  : options.askPatience,
+      reach,
+    });
 
     http.on("upgrade", (req, socket, head) => {
       const refuse = (status: string) =>

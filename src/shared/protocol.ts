@@ -1,5 +1,6 @@
 import type { Kind } from "./kinds";
 import type { SceneStep } from "./scene";
+import type { SceneReport, ShotReport } from "./scene_report";
 
 /** Raised when a message changes in a way an older peer would misread. */
 export const PROTOCOL_VERSION = 1;
@@ -12,6 +13,10 @@ export const MAX_FRAME = 16 * 1024 * 1024;
 export const MAX_PUSH = 1024 * 1024 * 1024;
 export const MAX_FILES = 2000;
 export const MAX_THUMB = 256 * 1024;
+/** The most pixels one side of a picture of a scene may have. */
+export const MAX_SHOT_SIDE = 4096;
+/** The most bytes a picture of a scene may take. */
+export const MAX_SHOT = 64 * 1024 * 1024;
 
 /** A key that names something in an id, and the text a person reads for it. */
 export interface Labelled {
@@ -70,11 +75,23 @@ export interface SessionRef {
   label: string;
 }
 
+/** Where a viewer page runs. */
+export type Shell = "electron" | "desktop" | "phone";
+
 export interface HelloMessage {
   type: "hello";
   role: "publisher" | "viewer";
   project?: string;
   session?: SessionRef;
+  /** A page that says this can be asked for pictures of scenes. */
+  shell?: Shell;
+  visible?: boolean;
+}
+
+/** Says that a page has come into view, or gone out of it. */
+export interface VisibleMessage {
+  type: "visible";
+  visible: boolean;
 }
 
 export interface PushMessage {
@@ -148,6 +165,46 @@ export interface SceneOpenMessage {
   id: string;
   version: number;
   from: number;
+  /** Asks for the steps there are and no later ones. The scene that is open stays open. */
+  once?: boolean;
+}
+
+/** What to do with a scene: draw it, or list what is in it. */
+interface Question {
+  what: "shot" | "inspect";
+  /** The step to show. An agent that leaves it out asks for the newest. */
+  step: number;
+  /** The picture's size in pixels. */
+  width: number;
+  height: number;
+  /** Whether to draw the notes. */
+  notes: boolean;
+}
+
+/** An agent's question about a scene, which the server passes to a page. */
+export interface AskMessage extends SceneNames, Partial<Question> {
+  type: "ask";
+  ref: string;
+  version: number;
+  what: Question["what"];
+}
+
+/** The question as a page gets it, with a ref of the server's own. */
+export interface AskPageMessage extends Question {
+  type: "ask";
+  ref: string;
+  id: string;
+  version: number;
+}
+
+/** A page's answer. A picture's `bytes` follow it as binary messages. */
+export interface AnswerMessage {
+  type: "answer";
+  ref: string;
+  report?: ShotReport | SceneReport;
+  bytes?: number;
+  /** Why there is no answer, in words. */
+  error?: string;
 }
 
 export type ClientMessage =
@@ -157,7 +214,10 @@ export type ClientMessage =
   | SceneNewMessage
   | SceneAssetMessage
   | SceneStepMessage
-  | SceneOpenMessage;
+  | SceneOpenMessage
+  | AskMessage
+  | AnswerMessage
+  | VisibleMessage;
 
 export type ErrorCode =
   | "bad-message"
@@ -168,6 +228,7 @@ export type ErrorCode =
   | "not-allowed"
   | "not-found"
   | "conflict"
+  | "no-viewer"
   | "failed";
 
 /** How other devices can reach the viewer, as the server sends it to each viewer page. */
@@ -198,6 +259,9 @@ export type ServerMessage =
     }
   /** One new step. It may repeat one that a `scene-log` has just brought. */
   | { type: "scene-step"; id: string; version: number; index: number; step: SceneStep }
+  | AskPageMessage
+  /** The answer to an `ask`. A picture's `bytes` follow it as binary messages. */
+  | { type: "answer"; ref: string; report: ShotReport | SceneReport; bytes: number }
   | { type: "error"; ref?: string; code: ErrorCode; message: string };
 
 /** The address of a file in a version, relative to the server. */

@@ -6,21 +6,23 @@ import type { MaterialState, ModelSource, NodeState, Patch, Vec3 } from "../../s
 import { KEY_LIGHT, dropRenderer, makeRenderer, ROOM_LIGHT } from "../stage/model_scene";
 import { usualUp } from "../stage/model_load";
 import { modelOf } from "./addresses";
+import { anchorOf } from "./anchors";
 import { SceneAssets, textureKey } from "./assets";
-import { axesOf, frame, orbitOf, reach, toDrawing, type Direction, type Orbit } from "./camera";
-import type { Look, MaterialLook, NodeLook, Part, RenderLook } from "./look";
+import {
+  axesOf,
+  eyeOf,
+  frame,
+  NO_OFFSET,
+  orbitOf,
+  reach,
+  toDrawing,
+  type Direction,
+  type Orbit,
+} from "./camera";
+import type { Look, MaterialLook, NodeLook, NoteLook, Part, RenderLook } from "./look";
 import { isDrawn, type Drawn, type NodePart, type SceneModel } from "./model";
 import type { SceneState } from "./state";
 import { linear, type Surface } from "./surface";
-
-/** The person's own zoom and pan over the camera, in CSS pixels. */
-export interface Offset {
-  readonly scale: number;
-  readonly x: number;
-  readonly y: number;
-}
-
-const NO_OFFSET: Offset = { scale: 1, x: 0, y: 0 };
 
 type AssetModel = Extract<ModelSource, { asset: string }>;
 
@@ -73,6 +75,13 @@ export class World {
     return loading.length === 0;
   }
 
+  /** Waits until all that a state needs is here, or has failed. */
+  async ready(state: SceneState): Promise<void> {
+    while (!this.load(state)) {
+      await Promise.race(this.waiting);
+    }
+  }
+
   /**
    * Drops files over the memory limit, but none that the look on screen or `states` use. Answers
    * whether any went, which puts the looks made before out of date.
@@ -92,6 +101,25 @@ export class World {
   /** Works out every value of a state whose files are here. `shown` must be shown again after. */
   look(state: SceneState, aspect: number): Look {
     const problems: string[] = [];
+    const models = this.modelsOf(state, problems);
+    const nodes = this.nodeLooks(state, models, problems);
+    const surfaces = this.surfaceLooks(state, models, problems);
+    const shownModels = new Set([...models.values()].map(({ key }) => key));
+    this.place(shownModels, nodes);
+    const orbit = this.resolveCamera(state, models, aspect, problems);
+    return {
+      models: shownModels,
+      nodes,
+      surfaces,
+      render: this.renderLook(state),
+      orbit,
+      notes: this.noteLooks(state, models, problems),
+      problems,
+    };
+  }
+
+  /** The models of a state whose files are here, by id. */
+  modelsOf(state: SceneState, problems: string[] = []): Map<string, SceneModel> {
     const models = new Map<string, SceneModel>();
     for (const [id, source] of Object.entries(state.models)) {
       if (!("asset" in source)) {
@@ -106,28 +134,20 @@ export class World {
         problems.push(`The model "${id}" could not be loaded: ${error}`);
       }
     }
-
-    const nodes = this.nodeLooks(state, models, problems);
-    const surfaces = this.surfaceLooks(state, models, problems);
-    if (Object.keys(state.notes).length > 0) {
-      problems.push("The viewer cannot show notes yet.");
-    }
-    const shownModels = new Set([...models.values()].map(({ key }) => key));
-    this.place(shownModels, nodes);
-    const orbit = this.resolveCamera(state, models, aspect, problems);
-    return {
-      models: shownModels,
-      nodes,
-      surfaces,
-      render: this.renderLook(state),
-      orbit,
-      problems,
-    };
+    return models;
   }
 
   /** A camera on the given side that shows everything in the look on screen. */
   frameAll(direction: Direction, aspect: number): Orbit {
     return frame(this.corners(this.root.children, true), direction, aspect);
+  }
+
+  /** The least and greatest corner round what `object` draws, or round all that is visible. */
+  boundsOf(object?: THREE.Object3D): THREE.Box3 | undefined {
+    const box = new THREE.Box3().setFromArray(
+      object ? this.corners([object], false) : this.corners(this.root.children, true)
+    );
+    return box.isEmpty() ? undefined : box;
   }
 
   /** Changes the scene to `look`. */
@@ -153,8 +173,7 @@ export class World {
   draw(orbit: Orbit, width: number, height: number, offset = NO_OFFSET) {
     const { camera } = this;
     const { right, up, back } = axesOf(orbit.yaw, orbit.pitch);
-    const position = orbit.target.map((n, i) => n + back[i] * orbit.distance) as Vec3;
-    camera.position.set(...position);
+    camera.position.set(...eyeOf(orbit));
     // from the axes and not lookAt, which has no answer for a camera straight above
     const axes = [right, up, back].map((axis) => new THREE.Vector3(...axis));
     camera.quaternion.setFromRotationMatrix(
@@ -277,6 +296,37 @@ export class World {
         )
       : this.corners(this.root.children, true);
     return frame(points, direction, aspect, camera.margin);
+  }
+
+  private noteLooks(
+    state: SceneState,
+    models: ReadonlyMap<string, SceneModel>,
+    problems: string[]
+  ) {
+    const looks = new Map<string, NoteLook>();
+    const around = {
+      up      : this.up,
+      root    : this.root,
+      find    : (address: string) => this.find(address, state, models, problems),
+      middleOf: (object: THREE.Object3D) =>
+        this.boundsOf(object)?.getCenter(new THREE.Vector3()).toArray() as Vec3 | undefined,
+    };
+    if (Object.keys(state.notes).length > 0) {
+      this.scene.updateMatrixWorld(true);
+    }
+    for (const [id, { at, text }] of Object.entries(state.notes)) {
+      if (!at || text === undefined) {
+        problems.push(`The note "${id}" has no "${at ? "text" : "at"}".`);
+        continue;
+      }
+      const anchor = anchorOf(at, around);
+      if (typeof anchor === "string") {
+        problems.push(`The note "${id}" has no place. ${anchor}`);
+      } else if (anchor) {
+        looks.set(id, { text, anchor, opacity: 1 });
+      }
+    }
+    return looks;
   }
 
   private find(

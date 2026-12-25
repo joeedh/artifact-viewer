@@ -57,6 +57,16 @@ const DARK: Palette = {
   inkOnMark: "#0c2027",
 };
 
+/** How a picture for an agent is drawn, whatever the person's own theme is. */
+export const SHOT_STYLE = {
+  stage : LIGHT.stage,
+  field : LIGHT.field,
+  ink   : LIGHT.ink,
+  inkDim: LIGHT.inkDim,
+  edge  : LIGHT.edge,
+  font  : FONT,
+};
+
 /** path.ux's theme for the viewer. The phone's controls are a finger tall. */
 export function makeTheme(dark: boolean, mobile = false) {
   const p = dark ? DARK : LIGHT;

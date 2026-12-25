@@ -27,11 +27,17 @@ export async function testServer(options: Partial<ServerOptions> = {}) {
 /** A raw socket that keeps every message, for speaking the protocol by hand. */
 export class RawClient {
   readonly messages: ServerMessage[] = [];
+  /** The bytes of every binary message, one after another. */
+  bytesIn = Buffer.alloc(0);
   private wake: (() => void)[] = [];
 
   private constructor(readonly socket: WebSocket) {
-    socket.on("message", (data) => {
-      this.messages.push(JSON.parse(String(data)) as ServerMessage);
+    socket.on("message", (data, isBinary) => {
+      if (isBinary) {
+        this.bytesIn = Buffer.concat([this.bytesIn, data as Buffer]);
+      } else {
+        this.messages.push(JSON.parse(String(data)) as ServerMessage);
+      }
       this.wake.splice(0).forEach((wake) => wake());
     });
   }

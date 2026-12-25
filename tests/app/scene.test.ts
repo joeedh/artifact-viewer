@@ -205,6 +205,7 @@ describe("mixing looks", () => {
       keyStrength    : 1,
     },
     orbit   : { target: [0, 0, 0], yaw: 0, pitch: 0, distance, fov: 32 },
+    notes   : new Map(),
     problems: [],
   });
 

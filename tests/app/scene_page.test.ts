@@ -363,3 +363,210 @@ test("on a phone the controls fit under the scene", async () => {
   expect(errors).toEqual([]);
   await page.context().close();
 });
+
+/** Decodes a PNG and answers its size and the color in the middle. */
+const look = (page: Page, png: Buffer) =>
+  page.evaluate(async (data) => {
+    const blob = await (await fetch(`data:image/png;base64,${data}`)).blob();
+    const image = await createImageBitmap(blob);
+    const context = new OffscreenCanvas(image.width, image.height).getContext("2d")!;
+    context.drawImage(image, 0, 0);
+    const corner = [...context.getImageData(2, 2, 1, 1).data];
+    return { width: image.width, height: image.height, corner };
+  }, png.toString("base64"));
+
+test("a shot shows any step at any size, and nothing changes on the screen", async () => {
+  const { scene } = await tell(
+    { notes: { all: { at: { node: "m/Post" }, text: "The post" } } },
+    {
+      camera: { frame: "m/Box", from: "right" },
+      nodes : { "m/Box": { material: { color: "#ff0000", unlit: true } } },
+      notes: {
+        side : { at: { node: "m/Box", point: [0.3, 0, 0] }, text: "This side" },
+        back : { at: { node: "m/Box", point: [-0.3, 0, 0] }, text: "The far side" },
+        away : { at: { point: [100, 0, 0] }, text: "Behind the camera" },
+        wrong: { at: { node: "m/Box", vertex: 24 }, text: "Nowhere" },
+        empty: { text: "No place" },
+      },
+    },
+    { camera: { frame: "m", from: "top" }, nodes: { "m/Box": null } }
+  );
+  const { page, errors } = await open();
+  await rest(page, 3);
+  const before = await picture(page);
+
+  const { png, report } = await client.shot(scene, { step: 2, width: 900, height: 600 });
+  expect(await look(page, png)).toEqual({ width: 900, height: 600, corner: [133, 133, 133, 255] });
+  expect(await redIn(page, png)).toBeGreaterThan(20_000);
+  expect(report).toEqual({
+    step    : 2,
+    width   : 900,
+    height  : 600,
+    notes: [
+      { id: "all", status: "off-screen" },
+      { id: "side", status: "shown", drawn: "bubble" },
+      { id: "back", status: "behind", drawn: "bubble" },
+      { id: "away", status: "off-screen" },
+    ],
+    problems: [
+      'The note "wrong" has no place. There is no vertex 24 in "m/Box", which has 24.',
+      'The note "empty" has no "at".',
+    ],
+  });
+  const plain = await client.shot(scene, { step: 2, width: 900, height: 600, notes: false });
+  expect(plain.png.equals(png)).toBe(false);
+  // the same question has the same answer
+  const twice = await client.shot(scene, { step: 2, width: 900, height: 600 });
+  expect(twice.png.equals(png)).toBe(true);
+
+  await page.waitForTimeout(200);
+  expect(await view(page, "step")).toBe(3);
+  expect((await picture(page)).equals(before)).toBe(true);
+  expect(errors).toEqual([]);
+  await page.context().close();
+});
+
+test("a page answers for a scene it does not have open, and has it open after", async () => {
+  const { scene } = await tell(
+    { title: "One" },
+    { notes: { n: { at: { node: "m" }, text: "Hi" } } }
+  );
+  const here = name;
+  const shown = (name = `${here}-other`);
+  const { scene: other } = await tell({ title: "Shown" });
+  const { page, errors } = await open();
+  await rest(page, 1);
+  const { report } = await client.shot(scene);
+  expect(report.notes).toEqual([{ id: "n", status: "shown", drawn: "bubble" }]);
+  // a step that came after it was first read
+  await client.addStep(scene, { camera: { frame: "m/Post" } });
+  expect((await client.shot(scene)).report).toMatchObject({ step: 3, problems: [] });
+  expect(await page.evaluate(() => (window as any).C.view.current.name)).toBe(shown);
+  // and the scene on the stage still gets its steps
+  await client.addStep(other, { title: "More" });
+  await rest(page, 2);
+  expect(errors).toEqual([]);
+  await page.context().close();
+});
+
+test("inspect lists addresses, sizes and materials", async () => {
+  const { scene } = await tell({ nodes: { "m/Post": { visible: false } } });
+  const { page } = await open();
+  await rest(page, 1);
+  const { models, camera, problems, up } = await client.inspect(scene);
+  expect([up, problems, camera.fov]).toEqual(["y", [], 32]);
+  const { file, materials, parts } = models.m;
+  expect([file, materials]).toEqual(["plate.gltf", ["m/Steel", "m/Paint", "m/Mark"]]);
+  expect(parts.map(({ address }) => address)).toEqual([
+    "m",
+    "m/Plate",
+    "m/Box",
+    "m/Decal",
+    "m/Weld",
+    "m/Box#2",
+    "m/Post",
+    "m/Post:0",
+    "m/Post:1",
+  ]);
+  expect(parts[2]).toEqual({
+    address   : "m/Box",
+    bounds: [
+      [0.9, 0.1, -0.3],
+      [1.5, 0.7, 0.3],
+    ],
+    vertices  : 24,
+    triangles : 12,
+    attributes: ["position", "normal"],
+    material  : "m/Paint",
+  });
+  expect(parts[4]).toMatchObject({ vertices: 2, material: "m/Mark" });
+  expect(parts[6]).toMatchObject({ meshes: 2, visible: false });
+  await page.context().close();
+});
+
+test("notes are drawn over the scene, keep still while it turns, and then settle", async () => {
+  const { scene } = await tell(
+    { camera: { frame: "m", from: "front-right-top" } },
+    {
+      notes: {
+        box : { at: { node: "m/Box" }, text: "The first box" },
+        weld: { at: { node: "m/Weld", vertex: 1 }, text: "The weld ends here" },
+      },
+    }
+  );
+  const { page, errors } = await open();
+  await rest(page, 2);
+  const texts = () => page.locator("artifact-stage-x li").allTextContents();
+  await expect.poll(texts).toEqual(["The first box", "The weld ends here"]);
+  const noted = await picture(page);
+  await page.keyboard.press(",");
+  await rest(page, 1);
+  expect(await texts()).toEqual([]);
+  const bare = await picture(page);
+  expect(bare.equals(noted)).toBe(false);
+  await page.keyboard.press("l");
+  await rest(page, 2);
+  expect((await picture(page)).equals(noted)).toBe(true);
+
+  const box = (await stage(page).boundingBox())!;
+  await page.mouse.move(box.x + 300, box.y + 400);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 380, box.y + 380, { steps: 4 });
+  await page.mouse.up();
+  await rest(page, 2);
+  expect((await picture(page)).equals(noted)).toBe(false);
+  await page.keyboard.press("c");
+  await rest(page, 2);
+  await expect.poll(async () => (await picture(page)).equals(noted)).toBe(true);
+  await client.addStep(scene, { notes: { box: null, weld: null } });
+  await rest(page, 3);
+  expect((await picture(page)).equals(bare)).toBe(true);
+  expect(errors).toEqual([]);
+  await page.context().close();
+});
+
+test("an OBJ that comes after the scene was opened keeps its materials", async () => {
+  await writeFile(
+    join(work.dir, "sheet.obj"),
+    "mtllib sheet.mtl\nv -9 -9 0\nv 9 -9 0\nv 9 9 0\nv -9 9 0\nvn 0 0 1\nusemtl red\nf 1//1 2//1 3//1 4//1\n"
+  );
+  await writeFile(join(work.dir, "sheet.mtl"), "newmtl red\nKd 1 0 0\n");
+  const { scene } = await tell({ title: "One" });
+  const { page, errors } = await open();
+  await rest(page, 1);
+  const asset = await client.addAsset(scene, await makeBundle(join(work.dir, "sheet.obj")));
+  await client.addStep(scene, {
+    models: { m: null, sheet: { asset } },
+    camera: { frame: "sheet", from: "front" },
+  });
+  await rest(page, 2);
+  expect(await redIn(page, await picture(page))).toBeGreaterThan(20_000);
+  const { models, problems } = await client.inspect(scene);
+  expect([models.sheet.materials, problems]).toEqual([["sheet/red"], []]);
+  expect(errors).toEqual([]);
+  await page.context().close();
+});
+
+test("inspect answers in the scene's own coordinates when Z is up", async () => {
+  const scene = { name, version: (await client.newScene({ name, up: "z" })).version };
+  const asset = await client.addAsset(scene, await makeBundle(join(work.dir, "plate.gltf")));
+  const camera = { position: [0, -10, 4], target: [0, 0, 1] } as const;
+  await client.addStep(scene, {
+    models: { m: { asset } },
+    camera: { position: [...camera.position], target: [...camera.target] },
+    notes : { post: { at: { point: [1.2, -1, 1.1] }, text: "The top of the post" } },
+  });
+  const { page } = await open();
+  await rest(page, 1);
+  const report = await client.inspect(scene);
+  expect(report.up).toBe("z");
+  report.camera.position.forEach((n, i) => expect(n).toBeCloseTo(camera.position[i], 3));
+  report.camera.target.forEach((n, i) => expect(n).toBeCloseTo(camera.target[i], 3));
+  // a glTF file is Y-up by its own rules, and is stood upright: its height is along Z here
+  const { bounds } = report.models.m.parts.find(({ address }) => address === "m/Post")!;
+  const size = bounds!.map((corner) => corner[2]);
+  expect(size[1] - size[0]).toBeCloseTo(1, 3);
+  expect(size[1]).toBeCloseTo(1.1, 3);
+  expect((await client.shot(scene)).report.notes[0].status).not.toBe("off-screen");
+  await page.context().close();
+});

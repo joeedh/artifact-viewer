@@ -9,17 +9,29 @@ export class SceneFeed {
   /** Whether every step that was there on opening has come. */
   loaded = false;
   onsteps: () => void = () => {};
+  private waiting: { count: number; done(): void }[] = [];
 
   constructor(
-    private readonly id: string,
-    private readonly version: number,
-    private readonly send: (message: ClientMessage) => void
+    readonly id: string,
+    readonly version: number,
+    private readonly send: (message: ClientMessage) => void,
+    /** Whether it gets later steps only by asking again, which leaves another scene open. */
+    private readonly once = false
   ) {}
 
   /** Asks for the steps it does not have. A new connection needs asking again. */
   ask() {
     const from = this.steps.length + 1;
-    this.send({ type: "scene-open", id: this.id, version: this.version, from });
+    const { id, version, once } = this;
+    this.send({ type: "scene-open", id, version, from, ...(once ? { once } : {}) });
+  }
+
+  /** Waits until there are `count` steps. */
+  reach(count: number): Promise<void> {
+    if (this.steps.length >= count) {
+      return Promise.resolve();
+    }
+    return new Promise((done) => this.waiting.push({ count, done }));
   }
 
   receive(message: FeedMessage) {
@@ -37,5 +49,8 @@ export class SceneFeed {
     this.steps.push(...steps.slice(next - from));
     this.loaded ||= isLog && this.steps.length >= message.total;
     this.onsteps();
+    const { length } = this.steps;
+    this.waiting.filter(({ count }) => count <= length).forEach(({ done }) => done());
+    this.waiting = this.waiting.filter(({ count }) => count > length);
   }
 }

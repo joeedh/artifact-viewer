@@ -6,15 +6,21 @@ import { el } from "../editors/parts";
 import type { SceneFeed } from "../model/scene_feed";
 import { TURN_RATE } from "../stage/model_body";
 import type { StageBody } from "../stage/stage_view";
-import { ease, lerp, lerpRatio, mixOrbits, type Orbit } from "./camera";
+import { ease, lerp, lerpRatio, mixOrbits, NO_OFFSET, type Offset, type Orbit } from "./camera";
 import type { SceneControls } from "./controls";
 import { mixLooks, type Look } from "./look";
+import { NoteLayer, type Blend } from "./note_layer";
 import { Player, type Frame } from "./player";
+import { photograph } from "./shot";
 import { History } from "./state";
-import { World, type Offset } from "./world";
+import type { Sitter } from "./studio";
+import { World } from "./world";
 
 const RETURN_MS = 700;
 const FADE_MS = 250;
+/** How long the view must be left alone before the notes find new places, and the move there. */
+const SETTLE_MS = 150;
+const GLIDE_MS = 250;
 /** The longest time one drawing may move the clock by, so that a stall does not skip a move. */
 const LONGEST_TICK = 100;
 const THUMB_WAIT = 5000;
@@ -29,23 +35,29 @@ interface Swing {
 }
 
 /** A scene on the stage. It draws only while something moves. */
-export class SceneBody implements StageBody, SceneControls {
+export class SceneBody implements StageBody, SceneControls, Sitter {
   readonly element = el("div");
   readonly scene = this;
   onchange: () => void = () => {};
 
-  private readonly world: World;
-  private readonly history: History;
+  readonly world: World;
+  readonly history: History;
+  disposed = false;
   private readonly player: Player;
+  private readonly notes = new NoteLayer();
   private readonly looks = new Map<number, Look>();
   /** What was on screen as a glide began, by the glide. */
   private readonly starts = new WeakMap<object, Look>();
   /** The agent's picture as last drawn. Its camera is the agent's, wherever the person's is. */
   private current: Look | undefined;
+  private blend: Blend | undefined;
   /** The person's camera, once they have moved it. */
   private held: Orbit | undefined;
   private swing: Swing | undefined;
-  private offset: Offset = { scale: 1, x: 0, y: 0 };
+  private offset = NO_OFFSET;
+  /** Whether the person has left the view alone for a while. */
+  private settled = true;
+  private settleTimer: ReturnType<typeof setTimeout> | undefined;
   private width = 0;
   private height = 0;
   private opened = false;
@@ -59,7 +71,7 @@ export class SceneBody implements StageBody, SceneControls {
 
   constructor(
     version: VersionInfo,
-    private readonly feed: SceneFeed,
+    readonly feed: SceneFeed,
     /** Takes a picture of the newest step, once steps have stopped coming for a while. */
     private readonly onthumb: (step: number, canvas: HTMLCanvasElement) => void = () => {}
   ) {
@@ -69,7 +81,7 @@ export class SceneBody implements StageBody, SceneControls {
     this.player = new Player(this.history);
     this.world = new World(version, up);
     Object.assign(this.element.style, { position: "absolute", inset: "0", pointerEvents: "none" });
-    this.element.append(this.world.renderer.domElement);
+    this.element.append(this.world.renderer.domElement, this.notes.element);
     this.world.onload = () => {
       this.looks.clear();
       this.redraw();
@@ -171,6 +183,7 @@ export class SceneBody implements StageBody, SceneControls {
         yaw  : this.held.yaw - dx * TURN_RATE,
         pitch: Math.max(-Math.PI / 2, Math.min(Math.PI / 2, pitch)),
       };
+      this.viewMoved();
       this.redraw();
     }
   }
@@ -181,6 +194,7 @@ export class SceneBody implements StageBody, SceneControls {
   }
   set turn(turn: unknown) {
     this.held = (turn as { held: Orbit | undefined }).held;
+    this.viewMoved();
     this.changed();
   }
 
@@ -193,9 +207,22 @@ export class SceneBody implements StageBody, SceneControls {
       this.fitRenderer();
       // the agent's cameras frame things for the shape of the picture
       this.looks.clear();
+      this.notes.resize(width, height, ratio);
     }
+    const { scale, x, y } = this.offset;
     this.offset = { scale: t.scale, x: t.pan[0], y: t.pan[1] };
+    if (scale !== t.scale || x !== t.pan[0] || y !== t.pan[1]) {
+      this.viewMoved();
+    }
     this.redraw();
+  }
+
+  /** Puts back what the person sees, after a picture for somebody else. */
+  restore() {
+    this.fitRenderer();
+    if (this.current) {
+      this.render(this.current);
+    }
   }
 
   describe() {
@@ -213,7 +240,9 @@ export class SceneBody implements StageBody, SceneControls {
   }
 
   dispose() {
+    this.disposed = true;
     cancelAnimationFrame(this.frame);
+    clearTimeout(this.settleTimer);
     clearTimeout(this.thumbTimer);
     document.removeEventListener("visibilitychange", this.wake);
     this.feed.onsteps = () => {};
@@ -245,21 +274,8 @@ export class SceneBody implements StageBody, SceneControls {
       this.planThumb();
       return;
     }
-    const { renderer } = this.world;
-    const { width, height } = THUMB_SIZE;
-    const canvas = el("canvas");
-    Object.assign(canvas, THUMB_SIZE);
-    // all in one task, so that the screen never shows the other size
-    renderer.setPixelRatio(1);
-    renderer.setSize(width, height);
-    const look = this.world.look(state, width / height);
-    this.world.show(look);
-    this.world.draw(look.orbit, width, height);
-    canvas.getContext("2d")!.drawImage(renderer.domElement, 0, 0);
-    this.fitRenderer();
-    if (this.current) {
-      this.paint(this.current);
-    }
+    const { canvas } = photograph(this.world, state, THUMB_SIZE);
+    this.restore();
     this.thumbStep = this.steps;
     this.onthumb(this.steps, canvas);
   }
@@ -268,6 +284,19 @@ export class SceneBody implements StageBody, SceneControls {
     const { renderer } = this.world;
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     renderer.setSize(this.width, this.height);
+  }
+
+  // the notes keep their places while the view moves, and find better ones after
+  private viewMoved() {
+    this.settled = false;
+    clearTimeout(this.settleTimer);
+    this.settleTimer = setTimeout(() => {
+      this.settled = true;
+      if (!this.swing) {
+        this.notes.rearrange(prefersStillness() ? 0 : GLIDE_MS);
+      }
+      this.redraw();
+    }, SETTLE_MS);
   }
 
   private readonly wake = () => {
@@ -298,6 +327,7 @@ export class SceneBody implements StageBody, SceneControls {
       if (this.swing && (this.swing.done += passed) >= RETURN_MS) {
         this.swing = undefined;
       }
+      this.notes.tick(passed);
       this.waiting = !this.hasFiles(this.player.frame);
     }
     if (!this.waiting) {
@@ -307,9 +337,12 @@ export class SceneBody implements StageBody, SceneControls {
       // the person may still turn it
       this.paint(this.current);
     }
-    const moving = !this.waiting && (this.player.moving || this.swing !== undefined);
+    const moving =
+      !this.waiting && (this.player.moving || this.swing !== undefined || this.notes.gliding);
     this.lastTime = moving ? time : undefined;
-    if (moving) {
+    const { current } = this;
+    const isAtRest = !moving && !this.waiting && this.settled && current !== undefined;
+    if (moving || (isAtRest && this.notes.check(current, this.orbit(current)))) {
       this.redraw();
     }
     this.onchange();
@@ -350,6 +383,17 @@ export class SceneBody implements StageBody, SceneControls {
   }
 
   private paint(look: Look) {
+    this.render(look);
+    if (this.blend) {
+      const now = { orbit: this.orbit(look), offset: this.drawnOffset };
+      this.notes.draw(look, this.blend, now, ({ orbit }) => ({
+        orbit : this.held ?? orbit,
+        offset: this.offset,
+      }));
+    }
+  }
+
+  private render(look: Look) {
     this.world.show(look);
     this.world.draw(this.orbit(look), this.width, this.height, this.drawnOffset);
   }
@@ -357,16 +401,22 @@ export class SceneBody implements StageBody, SceneControls {
   private lookAt({ from, to, fraction }: Frame): Look {
     const goal = this.lookOf(to);
     if (fraction >= 1 || prefersStillness()) {
+      this.blend = { to: goal, t: 1 };
       return goal;
     }
     let start: Look;
     if (typeof from === "number") {
       start = this.lookOf(from);
     } else {
-      start = this.starts.get(from) ?? this.current ?? this.lookOf(to - 1);
-      this.starts.set(from, start);
+      const known = this.starts.get(from);
+      start = known ?? this.current ?? this.lookOf(to - 1);
+      if (!known) {
+        this.starts.set(from, start);
+        this.notes.keep(start);
+      }
     }
-    return mixLooks(start, goal, ease(fraction));
+    this.blend = { from: start, to: goal, t: ease(fraction) };
+    return mixLooks(start, goal, this.blend.t);
   }
 
   private lookOf(step: number): Look {
@@ -401,6 +451,7 @@ export class SceneBody implements StageBody, SceneControls {
   private startSwing() {
     if (this.current) {
       this.swing = { orbit: this.orbit(this.current), offset: this.drawnOffset, done: 0 };
+      this.notes.rearrange(RETURN_MS);
     }
   }
 
@@ -411,9 +462,9 @@ export class SceneBody implements StageBody, SceneControls {
     copy.width = domElement.width;
     copy.height = domElement.height;
     Object.assign(copy.style, { position: "absolute", inset: "0", width: "100%", height: "100%" });
-    this.paint(look);
+    this.render(look);
     copy.getContext("2d")!.drawImage(domElement, 0, 0);
-    this.element.append(copy);
+    this.notes.element.before(copy);
     copy.animate({ opacity: [1, 0] }, FADE_MS).finished.then(
       () => copy.remove(),
       () => copy.remove()

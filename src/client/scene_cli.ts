@@ -1,3 +1,4 @@
+import { writeFile } from "node:fs/promises";
 import { text as readAll } from "node:stream/consumers";
 import { parseArgs } from "node:util";
 
@@ -11,6 +12,11 @@ export const SCENE_HELP = `Show something in 3D, one step at a time.
 
   artifact scene new <name>             start a scene; prints its name and version
   artifact scene step <name>@<version>  add the steps on standard input, one JSON object a line
+  artifact scene shot <name>@<version> -o <file.png>
+                                        save a picture; prints what became of each note, and
+                                        what the scene asks for and cannot have
+  artifact scene inspect <name>@<version>
+                                        print the models' parts, materials, sizes and addresses
 
 Options for new:
   --title <text>     the heading shown in the viewer
@@ -20,7 +26,17 @@ Options for new:
 Options for step:
   --expect <number>  the number the first step should get, which makes sending again harmless
 
-Both take --project, --session, --url, --key and --json, as push does.
+Options for shot:
+  -o, --out <file>   where to save the picture, a PNG
+  --size <w>x<h>     in pixels; default 1280x800, at most 4096 a side
+  --no-notes         leave the notes out
+
+Options for shot and inspect:
+  --step <number>    the step to look at; default the newest
+
+All take --project, --session, --url and --key, as push does. New and step also take --json, and
+shot and inspect always print JSON. Those two need a page of the viewer to be open somewhere,
+though it may be minimised or showing something else.
 
 A step may name a file as { "file": "gears.glb" } wherever it needs one. The path is from the
 current folder, and the file is sent with the step.
@@ -163,11 +179,74 @@ async function addSteps(args: string[]) {
   }
 }
 
+const LOOK = { ...WHERE, step: { type: "string" } } as const;
+
+function readLook(positionals: string[], step: string | undefined) {
+  if (positionals.length !== 1) {
+    throw new UserError("Name one scene with its version, such as gear-fix@1.");
+  }
+  if (step !== undefined && !/^[1-9]\d*$/.test(step)) {
+    throw new UserError("--step is the number of a step, from 1.");
+  }
+  return {
+    scene: readSceneRef(positionals[0]),
+    step : step === undefined ? undefined : Number(step),
+  };
+}
+
+async function takeShot(args: string[]) {
+  const { values, positionals } = parseArgs({
+    args,
+    allowPositionals: true,
+    options: {
+      ...LOOK,
+      out       : { type: "string", short: "o" },
+      size      : { type: "string" },
+      "no-notes": { type: "boolean", default: false },
+    },
+  });
+  const { scene, step } = readLook(positionals, values.step);
+  if (values.out === undefined) {
+    throw new UserError("Say where to save the picture, such as -o shot.png.");
+  }
+  const [, width, height] = /^(\d+)x(\d+)$/.exec(values.size ?? "") ?? [];
+  if (values.size !== undefined && width === undefined) {
+    throw new UserError("--size is a width and a height, such as 1280x800.");
+  }
+  const client = await connect(values);
+  try {
+    const { png, report } = await client.shot(scene, {
+      notes: !values["no-notes"],
+      ...(step === undefined ? {} : { step }),
+      ...(width === undefined ? {} : { width: Number(width), height: Number(height) }),
+    });
+    await writeFile(values.out, png);
+    console.log(JSON.stringify({ file: values.out, ...report }));
+  } finally {
+    client.close();
+  }
+}
+
+async function inspect(args: string[]) {
+  const { values, positionals } = parseArgs({ args, allowPositionals: true, options: LOOK });
+  const { scene, step } = readLook(positionals, values.step);
+  const client = await connect(values);
+  try {
+    console.log(JSON.stringify(await client.inspect(scene, step)));
+  } finally {
+    client.close();
+  }
+}
+
 export async function sceneCommand([command, ...rest]: string[]) {
   if (command === "new") {
     await newScene(rest);
   } else if (command === "step") {
     await addSteps(rest);
+  } else if (command === "shot") {
+    await takeShot(rest);
+  } else if (command === "inspect") {
+    await inspect(rest);
   } else {
     console.log(SCENE_HELP);
     process.exitCode = command === undefined || /^(help|-h|--help)$/.test(command) ? 0 : 1;

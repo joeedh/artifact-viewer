@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { writeFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { build } from "esbuild";
 import { afterAll, beforeAll, expect, test } from "vitest";
@@ -7,7 +7,7 @@ import { WebSocketServer } from "ws";
 
 import { ViewerClient } from "../../src/client/client";
 import { readSceneRef, readSteps, withAssets } from "../../src/client/scene_cli";
-import { tempDir, testServer } from "../server/helpers";
+import { RawClient, tempDir, testServer } from "../server/helpers";
 
 let work: Awaited<ReturnType<typeof tempDir>>;
 let t: Awaited<ReturnType<typeof testServer>>;
@@ -46,6 +46,43 @@ function scene(args: string[], input = "") {
     child.stdin.end(input);
   });
 }
+
+test("saves a picture and prints reports", async () => {
+  await scene(["new", "looked-at"]);
+  await scene(["step", "looked-at@1"], '{"title":"One"}');
+  const early = await scene(["shot", "looked-at@1", "-o", join(work.dir, "no.png")]);
+  expect(early.code).toBe(1);
+  expect(early.err).toContain("Ask the user to open one");
+
+  const page = await RawClient.open(t.server.port);
+  page.say({ type: "hello", role: "viewer", shell: "desktop", visible: true });
+  await page.next("snapshot");
+  const out = join(work.dir, "shot.png");
+  const shot = scene(["shot", "looked-at@1", "-o", out, "--size", "300x200", "--no-notes"]);
+  const { ref, ...asked } = await page.next("ask", 10_000);
+  expect(asked).toMatchObject({ what: "shot", step: 1, width: 300, height: 200, notes: false });
+  const report = { step: 1, width: 300, height: 200, notes: [], problems: ["No such node."] };
+  page.say({ type: "answer", ref, report, bytes: 3 });
+  page.bytes(Buffer.from("png"));
+  expect(JSON.parse((await shot).out)).toEqual({ file: out, ...report });
+  expect(await readFile(out, "utf8")).toBe("png");
+
+  const inspect = scene(["inspect", "looked-at@1", "--step", "1"]);
+  const second = await page.next("ask", 10_000);
+  expect(second.what).toBe("inspect");
+  page.say({ type: "answer", ref: second.ref, report: { step: 1, models: {} } });
+  expect(JSON.parse((await inspect).out)).toEqual({ step: 1, models: {} });
+  page.close();
+
+  for (const [args, reason] of [
+    [["shot", "looked-at@1"], "Say where to save"],
+    [["shot", "looked-at@1", "-o", out, "--size", "big"], "such as 1280x800"],
+    [["inspect", "looked-at"], "such as gear-fix@1"],
+    [["inspect", "looked-at@1", "--step", "0"], "from 1"],
+  ] as const) {
+    expect((await scene([...args])).err).toContain(reason);
+  }
+});
 
 test("tells a scene from the command line, with the files its steps name", async () => {
   await writeFile(join(work.dir, "gears.glb"), "glb");

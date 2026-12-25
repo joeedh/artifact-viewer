@@ -8,11 +8,15 @@ import { Library, type Artifact } from "../model/library";
 import { SceneFeed } from "../model/scene_feed";
 import { Settings, type SettingsStore } from "../model/settings";
 import { View } from "../model/view";
+import { SceneBody } from "../scene/scene_body";
+import { Studio } from "../scene/studio";
+import { activeStage } from "../stage/stage_view";
 import { ThumbnailMaker } from "../stage/thumbnails";
 import "../ops/index";
 import { addScreenKeys } from "./commands";
 import { ViewerContext } from "./context";
 import { buildDesktopLayout } from "./layout";
+import { desktopShell } from "./shell";
 
 const REFUSAL_TIME = 5000;
 
@@ -40,6 +44,16 @@ export class ViewerState extends simple.AppState {
   /** The steps of the scene that is open. */
   private feed: SceneFeed | undefined;
   private connection: Connection | undefined;
+  /** Draws scenes for the agents that ask. */
+  private readonly studio = new Studio({
+    send     : (message, data) => this.connection?.send(message, data),
+    versionOf: (id, version) =>
+      this.library.findId(id)?.info.versions.find((info) => info.version === version),
+    onStage: () => {
+      const body = activeStage()?.body;
+      return body instanceof SceneBody ? body : undefined;
+    },
+  });
   private refusalTimer: ReturnType<typeof setTimeout> | undefined;
 
   constructor(store?: SettingsStore) {
@@ -63,6 +77,7 @@ export class ViewerState extends simple.AppState {
   connect() {
     this.connection = new Connection(
       socketUrl(),
+      isMobileUI() ? "phone" : desktopShell() ? "electron" : "desktop",
       (message) => this.receive(message),
       (open) => {
         this.connected = open;
@@ -103,7 +118,11 @@ export class ViewerState extends simple.AppState {
       case "scene-log":
       case "scene-step":
         this.feed?.receive(message);
+        this.studio.receive(message);
         break;
+      case "ask":
+        this.studio.ask(message);
+        return;
       case "reach":
         this.reach = { lan: message.lan, tailscale: message.tailscale };
         break;
