@@ -14,6 +14,7 @@ const KIND_WORDS: Record<string, string> = {
   pdf     : "PDF",
   video   : "Video",
   audio   : "Sound",
+  scene   : "Scene",
   other   : "File",
 };
 

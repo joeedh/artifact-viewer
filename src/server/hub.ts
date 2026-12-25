@@ -6,16 +6,28 @@ import {
   type ArtifactInfo,
   type ClientMessage,
   type HelloMessage,
+  type PushMessage,
   type Reach,
+  type SceneAssetMessage,
+  type SceneNewMessage,
+  type SceneOpenMessage,
+  type SceneStepMessage,
   type ServerMessage,
   type ThumbMessage,
 } from "../shared/protocol";
-import type { Incoming } from "./incoming";
-import { readPush, Refused } from "./push_request";
-import type { Store } from "./store";
+import type { SceneStep } from "../shared/scene";
+import type { Incoming, Upload } from "./incoming";
+import { readFiles, readHeading, readPush, readUp } from "./push_request";
+import { Refused } from "./refused";
+import type { Scene } from "./scene";
+import { idOf, type Store } from "./store";
 
 const PING_EVERY = 15_000;
 const UPLOAD_SILENCE = 30_000;
+/** How long the news that a scene has grown may wait, so that many steps make one message. */
+const NEWS_WAIT = 1000;
+/** About how many characters of steps one message carries. */
+const LOG_PART = 1024 * 1024;
 
 export interface HubOptions {
   store: Store;
@@ -29,6 +41,7 @@ export interface HubOptions {
 export class Hub {
   private readonly connections = new Set<Connection>();
   private readonly pings: NodeJS.Timeout;
+  private readonly news = new Map<string, NodeJS.Timeout>();
 
   constructor(readonly options: HubOptions) {
     this.pings = setInterval(() => this.connections.forEach((c) => c.ping()), PING_EVERY);
@@ -49,15 +62,48 @@ export class Hub {
     }
   }
 
+  /** Announces, before long, that a scene has grown. */
+  announceSoon(id: string) {
+    if (!this.news.has(id)) {
+      const timer = setTimeout(() => {
+        this.news.delete(id);
+        const artifact = this.options.store.get(id);
+        if (artifact) {
+          this.announce(artifact);
+        }
+      }, NEWS_WAIT);
+      this.news.set(id, timer);
+    }
+  }
+
+  /** Sends a new step to the pages that have its scene open. */
+  sendStep(id: string, version: number, index: number, step: SceneStep) {
+    for (const connection of this.connections) {
+      if (connection.watching?.id === id && connection.watching.version === version) {
+        connection.send({ type: "scene-step", id, version, index, step });
+      }
+    }
+  }
+
   async close() {
     clearInterval(this.pings);
+    this.news.forEach((timer) => clearTimeout(timer));
     await Promise.all([...this.connections].map((c) => c.end()));
   }
 }
 
+/** Files on their way in, and what to do once all their bytes are here. */
+interface Receiving {
+  ref: string;
+  incoming: Incoming<Upload>;
+  finish(): Promise<void>;
+}
+
 class Connection {
+  /** The scene this page has open, once it has been sent the steps so far. */
+  watching: { id: string; version: number } | undefined;
   private hello: HelloMessage | undefined;
-  private upload: { ref: string; incoming: Incoming } | undefined;
+  private upload: Receiving | undefined;
   private silence: NodeJS.Timeout | undefined;
   private alive = true;
   // messages are handled one at a time, in order, though each waits on the disk
@@ -120,36 +166,139 @@ class Connection {
     } catch {
       throw new Refused("bad-message", "That message is not JSON.");
     }
+    const ref = refOf(message);
     switch (message?.type) {
       case "hello":
         this.hello = message;
         this.send({ type: "welcome", protocol: PROTOCOL_VERSION });
         if (this.isViewer) {
           this.send({ type: "reach", ...(this.hub.options.reach?.() ?? { lan: false }) });
-          this.send({ type: "snapshot", artifacts: this.hub.options.store.list() });
+          this.send({ type: "snapshot", artifacts: this.store.list() });
         }
         break;
       case "push":
-        await this.push(message);
+        await this.push(message, ref);
         break;
       case "thumb":
         await this.thumb(message);
         break;
-      default:
-        throw new Refused("bad-message", "That message has no type this server knows.");
+      case "scene-new":
+        await this.answer(ref, () => this.newScene(message, ref));
+        break;
+      case "scene-asset":
+        await this.sceneAsset(message, ref);
+        break;
+      case "scene-step":
+        await this.answer(ref, () => this.sceneStep(message, ref));
+        break;
+      case "scene-open":
+        await this.answer(undefined, () => this.openScene(message));
+        break;
+      default: {
+        const text = "That message has no type this server knows.";
+        await this.fail(new Refused("bad-message", text), ref);
+      }
     }
   }
 
-  private async push(message: Extract<ClientMessage, { type: "push" }>) {
-    const ref = typeof message.ref === "string" ? message.ref : "";
+  private get store() {
+    return this.hub.options.store;
+  }
+
+  private async push(message: PushMessage, ref: string) {
+    await this.receiveFiles(ref, async () => {
+      const { meta, content } = readPush(message, this.hello);
+      const incoming = await this.store.begin(meta);
+      const finish = async () => {
+        const { artifact, version, unchanged } = await this.store.commit(incoming);
+        this.send({ type: "pushed", ref, id: artifact.id, version, unchanged });
+        if (!unchanged) {
+          this.hub.announce(artifact);
+        }
+      };
+      return { upload: { ref, incoming, finish }, content };
+    });
+  }
+
+  private async newScene(message: SceneNewMessage, ref: string) {
+    const heading = readHeading(message, this.hello);
+    const { artifact, version } = await this.store.createScene(heading, readUp(message.up));
+    this.send({ type: "scene", ref, id: artifact.id, version });
+    this.hub.announce(artifact);
+  }
+
+  private async sceneAsset(message: SceneAssetMessage, ref: string) {
+    await this.receiveFiles(ref, async () => {
+      const { id, scene } = this.findScene(idOf(readHeading(message, this.hello)), message.version);
+      const { files, entry } = readFiles(message.files, message.entry);
+      const bad = scene.tooLarge(files.reduce((sum, file) => sum + file.size, 0));
+      if (bad !== undefined) {
+        throw new Refused("too-large", bad);
+      }
+      const incoming = await this.store.beginAsset(files, entry);
+      const finish = async () => {
+        this.send({ type: "asset", ref, asset: await scene.addAsset(incoming) });
+        this.hub.announceSoon(id);
+      };
+      return { upload: { ref, incoming, finish } };
+    });
+  }
+
+  private async sceneStep(message: SceneStepMessage, ref: string) {
+    const { id, scene } = this.findScene(idOf(readHeading(message, this.hello)), message.version);
+    const { step, expect } = message;
+    if (expect !== undefined && !(Number.isSafeInteger(expect) && expect > 0)) {
+      throw new Refused("bad-message", '"expect" must be the number of a step.');
+    }
+    const { index, added } = await scene.append(step, expect);
+    if (added) {
+      this.hub.sendStep(id, message.version, index, step);
+      this.hub.announceSoon(id);
+    }
+    this.send({ type: "stepped", ref, index });
+  }
+
+  // steps may be added while the log goes out, so it goes on until it has caught up, and starts
+  // watching in that same turn. A step can then arrive twice, but none is missed
+  private async openScene(message: SceneOpenMessage) {
+    if (!this.isViewer) {
+      throw new Refused("not-allowed", "Only a viewer opens a scene.");
+    }
+    this.watching = undefined;
+    const { version } = message;
+    const { id, scene } = this.findScene(String(message.id), version);
+    let from = Number.isSafeInteger(message.from) ? Math.max(1, message.from) : 1;
+    do {
+      const steps = await scene.read(from);
+      for (const part of inParts(steps)) {
+        this.send({ type: "scene-log", id, version, from, steps: part, total: scene.count });
+        from += part.length;
+      }
+    } while (from <= scene.count);
+    this.watching = { id, version };
+  }
+
+  private findScene(id: string, version: number): { id: string; scene: Scene } {
+    const scene = this.store.scene(id, version);
+    if (!scene) {
+      throw new Refused("not-found", `There is no scene ${id} with a version ${version}.`);
+    }
+    return { id, scene };
+  }
+
+  // starts an upload, with the bytes that came in the message itself if there were any
+  private async receiveFiles(
+    ref: string,
+    begin: () => Promise<{ upload: Receiving; content?: Buffer }>
+  ) {
     try {
       if (this.upload) {
         throw new Refused("busy", "Finish the push already under way first.");
       }
-      const { meta, content } = readPush(message, this.hello);
-      this.upload = { ref, incoming: await this.hub.options.store.begin(meta) };
+      const { upload, content } = await begin();
+      this.upload = upload;
       if (content !== undefined) {
-        await this.upload.incoming.write(content);
+        await upload.incoming.write(content);
       }
       this.watchSilence();
       await this.finishIfComplete();
@@ -170,15 +319,10 @@ class Connection {
 
   private async finishIfComplete() {
     const upload = this.upload;
-    if (!upload?.incoming.complete) {
-      return;
-    }
-    const { artifact, version, unchanged } = await this.hub.options.store.commit(upload.incoming);
-    this.upload = undefined;
-    clearTimeout(this.silence);
-    this.send({ type: "pushed", ref: upload.ref, id: artifact.id, version, unchanged });
-    if (!unchanged) {
-      this.hub.announce(artifact);
+    if (upload?.incoming.complete) {
+      await upload.finish();
+      this.upload = undefined;
+      clearTimeout(this.silence);
     }
   }
 
@@ -193,26 +337,34 @@ class Connection {
     if (!isWebp || data.length > MAX_THUMB) {
       throw new Refused("bad-message", "A thumbnail must be a WebP image of at most 256 KB.");
     }
-    const artifact = await this.hub.options.store.saveThumb(String(id), Number(version), data);
+    const artifact = await this.store.saveThumb(String(id), Number(version), data);
     if (artifact) {
       this.hub.announce(artifact);
     }
   }
 
+  // runs a request that has nothing to do with an upload under way, which goes on if it fails
+  private async answer(ref: string | undefined, run: () => Promise<void>) {
+    try {
+      await run();
+    } catch (error) {
+      this.refuse(error, ref);
+    }
+  }
+
   private async fail(error: unknown, ref = this.upload?.ref) {
     await this.dropUpload();
+    this.refuse(error, ref);
+  }
+
+  private refuse(error: unknown, ref: string | undefined) {
     if (error instanceof Refused) {
       this.send({ type: "error", ref, code: error.code, message: error.message });
       return;
     }
     console.error(error);
     const reason = error instanceof Error ? error.message : String(error);
-    this.send({
-      type: "error",
-      ref,
-      code   : "failed",
-      message: `The push was not stored: ${reason}`,
-    });
+    this.send({ type: "error", ref, code: "failed", message: `That failed: ${reason}` });
   }
 
   private watchSilence() {
@@ -232,4 +384,25 @@ class Connection {
     this.upload = undefined;
     await upload?.incoming.discard();
   }
+}
+
+function refOf(message: unknown): string {
+  const ref = (message as { ref?: unknown } | null)?.ref;
+  return typeof ref === "string" ? ref : "";
+}
+
+/** Splits steps into runs of about `LOG_PART` characters. No steps make one empty run. */
+function inParts(steps: SceneStep[]): SceneStep[][] {
+  const parts: SceneStep[][] = [[]];
+  let room = LOG_PART;
+  for (const step of steps) {
+    const size = JSON.stringify(step).length;
+    if (size > room && parts.at(-1)!.length > 0) {
+      parts.push([]);
+      room = LOG_PART;
+    }
+    parts.at(-1)!.push(step);
+    room -= size;
+  }
+  return parts;
 }

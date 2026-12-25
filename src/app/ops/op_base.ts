@@ -35,6 +35,7 @@ export const OPENING = [
   "view.isNewest",
   "view.hasEarlierVersion",
   "view.hasLaterVersion",
+  "view.hasFile",
   "view.zoomable",
   "view.turnable",
   "view.hasActualSize",

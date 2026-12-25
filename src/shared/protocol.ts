@@ -1,4 +1,5 @@
 import type { Kind } from "./kinds";
+import type { SceneStep } from "./scene";
 
 /** Raised when a message changes in a way an older peer would misread. */
 export const PROTOCOL_VERSION = 1;
@@ -36,7 +37,7 @@ export interface VersionInfo {
   title: string;
   note?: string;
   kind: Kind;
-  /** The file that opens first. */
+  /** The file that opens first, or "" in a scene. */
   entry: string;
   files: FileInfo[];
   bytes: number;
@@ -47,6 +48,8 @@ export interface VersionInfo {
   up?: UpAxis;
   /** Whether a thumbnail is stored. */
   thumb: boolean;
+  /** How many steps a scene has. */
+  steps?: number;
 }
 
 export interface ArtifactInfo {
@@ -101,10 +104,67 @@ export interface ThumbMessage {
   data: string;
 }
 
-export type ClientMessage = HelloMessage | PushMessage | ThumbMessage;
+/** Where a scene is filed. As in a push, `project` and `session` override those in `hello`. */
+interface SceneNames {
+  name: string;
+  project?: string;
+  session?: SessionRef;
+}
+
+/** Starts a scene, as a new version when the name has one already. */
+export interface SceneNewMessage extends SceneNames {
+  type: "scene-new";
+  ref: string;
+  title?: string;
+  note?: string;
+  up?: UpAxis;
+}
+
+/** Gives a scene files to use in its steps. Their bytes follow, as in a large push. */
+export interface SceneAssetMessage extends SceneNames {
+  type: "scene-asset";
+  ref: string;
+  version: number;
+  files: FileInfo[];
+  entry: string;
+}
+
+export interface SceneStepMessage extends SceneNames {
+  type: "scene-step";
+  ref: string;
+  version: number;
+  step: SceneStep;
+  /** The number the step should get, which makes sending it again harmless. */
+  expect?: number;
+}
+
+/** Asks for a scene's steps from number `from`, and for each later one as it comes. */
+export interface SceneOpenMessage {
+  type: "scene-open";
+  id: string;
+  version: number;
+  from: number;
+}
+
+export type ClientMessage =
+  | HelloMessage
+  | PushMessage
+  | ThumbMessage
+  | SceneNewMessage
+  | SceneAssetMessage
+  | SceneStepMessage
+  | SceneOpenMessage;
 
 export type ErrorCode =
-  "bad-message" | "bad-path" | "too-large" | "busy" | "timeout" | "not-allowed" | "failed";
+  | "bad-message"
+  | "bad-path"
+  | "too-large"
+  | "busy"
+  | "timeout"
+  | "not-allowed"
+  | "not-found"
+  | "conflict"
+  | "failed";
 
 /** How other devices can reach the viewer, as the server sends it to each viewer page. */
 export interface Reach {
@@ -120,6 +180,20 @@ export type ServerMessage =
   | { type: "snapshot"; artifacts: ArtifactInfo[] }
   | { type: "artifact"; artifact: ArtifactInfo }
   | { type: "pushed"; ref: string; id: string; version: number; unchanged: boolean }
+  | { type: "scene"; ref: string; id: string; version: number }
+  | { type: "asset"; ref: string; asset: string }
+  | { type: "stepped"; ref: string; index: number }
+  /** Part of a scene's log. The first step is number 1, and `total` is how many there are. */
+  | {
+      type: "scene-log";
+      id: string;
+      version: number;
+      from: number;
+      steps: SceneStep[];
+      total: number;
+    }
+  /** One new step. It may repeat one that a `scene-log` has just brought. */
+  | { type: "scene-step"; id: string; version: number; index: number; step: SceneStep }
   | { type: "error"; ref?: string; code: ErrorCode; message: string };
 
 /** The address of a file in a version, relative to the server. */

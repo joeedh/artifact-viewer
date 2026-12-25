@@ -1,16 +1,25 @@
 import { randomBytes, randomUUID } from "node:crypto";
-import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 
-import { kindOf } from "../shared/kinds";
+import { kindOf, type Kind } from "../shared/kinds";
 import { slug } from "../shared/names";
-import { latest, type ArtifactInfo, type Labelled, type VersionInfo } from "../shared/protocol";
+import {
+  latest,
+  type ArtifactInfo,
+  type FileInfo,
+  type Labelled,
+  type UpAxis,
+  type VersionInfo,
+} from "../shared/protocol";
+import { exists, folders, inBatches, moveInto } from "./disk";
 import { imageSize } from "./image_size";
-import { Incoming, type PushMeta } from "./incoming";
+import { Incoming, type Heading, type PushMeta } from "./incoming";
+import { Refused } from "./refused";
+import { Scene } from "./scene";
 
 const RECORD = "artifact.json";
 const THUMB = "thumb.webp";
-const RENAME_PATIENCE = 2000;
 
 /** The three names that file an artifact. */
 interface Names {
@@ -38,6 +47,8 @@ interface Entry {
 export class Store {
   private readonly entries = new Map<string, Entry>();
   private readonly byToken = new Map<string, { entry: Entry; version: VersionInfo }>();
+  // by their versions' tokens
+  private readonly scenes = new Map<string, Scene>();
   // each session keeps the folder it was first given, whatever it is called later
   private readonly sessionDirs = new Map<string, string>();
   private readonly queues = new Map<string, Promise<unknown>>();
@@ -75,10 +86,22 @@ export class Store {
     });
     // oldest first, so the newest label of a project or session is the one that stays
     found.sort((a, b) => a.record.time - b.record.time);
+    const scenes: { dir: string; version: VersionInfo }[] = [];
     for (const { dir, record } of found) {
       const { project, session, name, ...version } = record;
       this.index(dir, { project, session, name }, version);
+      if (version.kind === "scene") {
+        scenes.push({ dir: join(dir, String(version.version)), version });
+      }
     }
+    // after the sort, since a scene takes the time of its last step
+    await inBatches(scenes, 16, async ({ dir, version }) => {
+      try {
+        await this.openScene(dir, version);
+      } catch (error) {
+        warn(`The steps of ${dir} cannot be read: ${(error as Error).message}`);
+      }
+    });
   }
 
   /** Every artifact, the most recently pushed first. */
@@ -92,8 +115,35 @@ export class Store {
     return this.entries.get(id)?.info;
   }
 
-  begin(meta: PushMeta): Promise<Incoming> {
+  async begin(meta: PushMeta): Promise<Incoming> {
+    this.keepsKind(idOf(meta), false);
     return Incoming.begin(join(this.incomingDir, randomUUID()), meta);
+  }
+
+  /** A scene's version, or undefined when there is none, or it is not a scene. */
+  scene(id: string, version: number): Scene | undefined {
+    const info = this.get(id)?.versions.find((v) => v.version === version);
+    return info && this.scenes.get(info.token);
+  }
+
+  /** Starts an empty scene, as the next version of its artifact. */
+  createScene(heading: Heading, up: UpAxis = "y"): Promise<Committed> {
+    const id = idOf(heading);
+    return this.queued(id, async () => {
+      this.keepsKind(id, true);
+      const dir = join(this.incomingDir, randomUUID());
+      await mkdir(join(dir, "files"), { recursive: true });
+      const version = this.nextVersion(id, heading, "scene");
+      const { artifact, home } = await this.fileAway(dir, heading, { ...version, up });
+      const filed = latest(artifact);
+      await this.openScene(join(home, String(filed.version)), filed);
+      return { artifact, version: filed.version, unchanged: false };
+    });
+  }
+
+  /** Starts the upload of files for a scene. */
+  beginAsset(files: FileInfo[], entry: string) {
+    return Incoming.begin(join(this.incomingDir, randomUUID()), { files, entry });
   }
 
   /** Files a finished upload as the next version of its artifact. */
@@ -102,17 +152,7 @@ export class Store {
       throw new Error("The upload is not finished.");
     }
     const id = idOf(incoming.meta);
-    const before = this.queues.get(id) ?? Promise.resolve();
-    const run = before.then(() => this.commitNow(id, incoming));
-    const settled = run.catch(() => {});
-    this.queues.set(id, settled);
-    try {
-      return await run;
-    } finally {
-      if (this.queues.get(id) === settled) {
-        this.queues.delete(id);
-      }
-    }
+    return this.queued(id, () => this.commitNow(id, incoming));
   }
 
   /** The folder of one version, for "Show in folder". */
@@ -161,9 +201,24 @@ export class Store {
     return entry.info;
   }
 
+  // commits to one artifact run one at a time
+  private async queued<T>(id: string, work: () => Promise<T>): Promise<T> {
+    const before = this.queues.get(id) ?? Promise.resolve();
+    const run = before.then(work);
+    const settled = run.catch(() => {});
+    this.queues.set(id, settled);
+    try {
+      return await run;
+    } finally {
+      if (this.queues.get(id) === settled) {
+        this.queues.delete(id);
+      }
+    }
+  }
+
   private async commitNow(id: string, incoming: Incoming): Promise<Committed> {
     const { meta, dir } = incoming;
-    const { project, session, name } = meta;
+    this.keepsKind(id, false);
     const sha256 = incoming.digest();
     const existing = this.entries.get(id);
 
@@ -174,22 +229,48 @@ export class Store {
 
     const kind = kindOf(meta.entry);
     const entryPath = join(dir, "files", ...meta.entry.split("/"));
-    const version: VersionInfo = {
-      version: (existing ? latest(existing.info).version : 0) + 1,
-      token  : randomBytes(16).toString("hex"),
-      time   : this.nextTime(),
-      title  : meta.title,
-      kind,
+    const { artifact } = await this.fileAway(dir, meta, {
+      ...this.nextVersion(id, meta, kind),
       entry: meta.entry,
       files: meta.files,
       bytes: meta.files.reduce((sum, f) => sum + f.size, 0),
       sha256,
-      thumb: false,
-      ...(meta.note === undefined ? {} : { note: meta.note }),
       ...(meta.up === undefined ? {} : { up: meta.up }),
       ...(kind === "image" ? await imageSize(entryPath) : {}),
-    };
+    });
+    return { artifact, version: latest(artifact).version, unchanged: false };
+  }
 
+  // a name holds either scenes or pushed files, so a version number always means one kind of thing
+  private keepsKind(id: string, scene: boolean) {
+    const existing = this.entries.get(id);
+    if (existing && (latest(existing.info).kind === "scene") !== scene) {
+      const holds = scene ? "pushed files" : "a scene";
+      throw new Refused("not-allowed", `The name ${id} already holds ${holds}. Use another name.`);
+    }
+  }
+
+  private nextVersion(id: string, { title, note }: Heading, kind: Kind): VersionInfo {
+    const existing = this.entries.get(id);
+    return {
+      version: (existing ? latest(existing.info).version : 0) + 1,
+      token  : randomBytes(16).toString("hex"),
+      time   : this.nextTime(),
+      title,
+      kind,
+      entry : "",
+      files : [],
+      bytes : 0,
+      sha256: "",
+      thumb : false,
+      ...(note === undefined ? {} : { note }),
+    };
+  }
+
+  // moves a finished folder to its place in the store, and lists it
+  private async fileAway(dir: string, names: Names, version: VersionInfo) {
+    const { project, session, name } = names;
+    const existing = this.entries.get(idOf(names));
     const home = existing?.dir ?? join(this.sessionDir(project, session), name);
     await mkdir(home, { recursive: true });
     for (;;) {
@@ -203,7 +284,13 @@ export class Store {
       version.version++;
     }
     const entry = this.index(home, { project, session, name }, version);
-    return { artifact: entry.info, version: version.version, unchanged: false };
+    return { artifact: entry.info, home };
+  }
+
+  private async openScene(dir: string, version: VersionInfo) {
+    const scene = await Scene.open(dir, version, () => this.nextTime());
+    this.lastTime = Math.max(this.lastTime, version.time);
+    this.scenes.set(version.token, scene);
   }
 
   // two pushes in one millisecond still sort in the order they were filed
@@ -242,20 +329,8 @@ export class Store {
   }
 }
 
-function idOf(names: Names) {
+export function idOf(names: Names) {
   return `${names.project.key}/${names.session.key}/${names.name}`;
-}
-
-async function folders(dir: string): Promise<string[]> {
-  const found = await readdir(dir, { withFileTypes: true });
-  return found.filter((f) => f.isDirectory()).map((f) => f.name);
-}
-
-function exists(path: string): Promise<boolean> {
-  return stat(path).then(
-    () => true,
-    () => false
-  );
 }
 
 async function readVersion(
@@ -279,34 +354,5 @@ async function readVersion(
   } catch (error) {
     warn(`Skipped ${dir}: ${(error as Error).message}`);
     return undefined;
-  }
-}
-
-/**
- * Renames `from` to `to`. Answers false when something is already there. A virus scanner can hold
- * a new file open for a moment, which Windows reports as it does a taken name, so it waits.
- */
-async function moveInto(from: string, to: string): Promise<boolean> {
-  const giveUp = Date.now() + RENAME_PATIENCE;
-  for (;;) {
-    if (await exists(to)) {
-      return false;
-    }
-    try {
-      await rename(from, to);
-      return true;
-    } catch (error) {
-      const code = (error as NodeJS.ErrnoException).code ?? "";
-      if (!["EPERM", "EACCES", "EBUSY"].includes(code) || Date.now() > giveUp) {
-        throw error;
-      }
-      await new Promise((done) => setTimeout(done, 50));
-    }
-  }
-}
-
-async function inBatches<T>(items: T[], size: number, run: (item: T) => Promise<void>) {
-  for (let i = 0; i < items.length; i += size) {
-    await Promise.all(items.slice(i, i + size).map(run));
   }
 }

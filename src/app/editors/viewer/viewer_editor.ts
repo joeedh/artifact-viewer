@@ -207,6 +207,11 @@ viewer.ViewerEditor {
       case "video":
       case "audio":
         return showMedia(version);
+      case "scene":
+        return showNotice(
+          version.title,
+          "The steps are kept, but the viewer cannot play them yet."
+        );
       default:
         return showNotice(
           version.entry,

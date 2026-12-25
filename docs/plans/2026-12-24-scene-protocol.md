@@ -1,6 +1,7 @@
 # 3D scenes an agent can narrate
 
-Status: **pressure-tested and revised, 2026-12-24; not built.** The results are at the end.
+Status: **stage 1 is built, 2026-12-24; stages 2 to 6 are not.** The pressure test's results are at the end, and
+what changed while building is after them.
 
 ## What it is
 
@@ -33,7 +34,7 @@ As an agent writes it for the CLI:
   "camera": { "frame": "gears/gear_2", "from": "front-left", "margin": 1.3 },
   "notes": {
     "overlap": {
-      "at": { "node": "gears/gear_2", "point": [1.2, 0, 0.4] },
+      "at"  : { "node": "gears/gear_2", "point": [1.2, 0, 0.4] },
       "text": "0.4 mm overlap"
     }
   },
@@ -43,7 +44,7 @@ As an agent writes it for the CLI:
 ```
 
 - Wherever a step takes an asset, the CLI accepts `{ "file": "gears.glb" }`. It uploads the file, with the files it
-  names, and sends `{ "asset": "<digest>" }`. The server never reads a path.
+  names, and sends `{ "asset": "<digest>/gears.glb" }`. The server never reads a path.
 - Every field is optional. `title`, `ms` and `hold` describe the step and are not part of the state.
 - Merging follows JSON Merge Patch (RFC 7396): objects merge, `null` removes, anything else replaces.
   - **Replaced whole:** `camera`, a note's `at`, a model, a node's `data`, each field, and `colorBy`. Merged, a
@@ -247,15 +248,16 @@ New messages on `/ws`. `PROTOCOL_VERSION` stays 1.
 
 - Agent to server:
   - `scene-new { ref, name, title?, note?, up? }` -> `scene { ref, id, version }`. An existing scene gets a new version.
-  - `scene-asset { ref, id, version, files, entry }`, then bytes as for a push -> `asset { ref, asset }`.
-  - `scene-step { ref, id, version, step, expect? }` -> `stepped { ref, index }`.
+  - `scene-asset { ref, name, version, files, entry }`, then bytes as for a push -> `asset { ref, asset }`.
+  - `scene-step { ref, name, version, step, expect? }` -> `stepped { ref, index }`.
     - `expect` is the index the agent believes comes next. If that step is stored already and is the same, the answer is
       its index, so a resend after a lost reply is harmless. If it differs, the step is refused.
   - `ask` -> `answer`.
+- An agent names a scene as it does a push, by `name` with the `project` and `session` from its `hello` or the message.
 - Every message names a version, so a second `scene-new` cannot take over the first agent's steps.
 - A name holds either scenes or pushed files. A push onto a scene's name is refused, and so is the reverse.
 - Page to server:
-  - `scene-open { id, version, from }`, sent again after each reconnect. The answer is `scene-log { id, version, from, steps }` in
+  - `scene-open { id, version, from }`, sent again after each reconnect. The answer is `scene-log { id, version, from, steps, total }` in
     parts of at most 1 MB, and then `scene-step { id, version, index, step }` for each new one.
   - A page drops what is not for the scene it has open, and asks again from its last index when one is missing.
   - `hello` gains `shell: "electron" | "desktop" | "phone"`, and `visible { visible }` follows each change.
@@ -268,10 +270,11 @@ New messages on `/ws`. `PROTOCOL_VERSION` stays 1.
 - A scene is an artifact version of a new kind, `scene`. Its folder holds:
   - `artifact.json`, written once, as for any version.
   - `steps.jsonl`: `{ time, step }`, one a line, only ever appended to.
-  - `assets.jsonl`: `{ asset, entry, files }`, one a line. The list of files is rebuilt from it at start, so that
+  - `assets.jsonl`: `{ digest, files }`, one a line. The list of files is rebuilt from it at start, so that
     `resolveFile` finds assets after a restart.
-  - `files/<asset>/...`, served at `/a/<token>/...` as other files are.
-- An asset's name is a digest of its files **and its entry**. `Incoming`'s digest leaves the entry out.
+  - `files/<digest>/...`, served at `/a/<token>/...` as other files are.
+- An asset's name is `<digest>/<entry>`: 32 hex digits of a digest of its files, then the file that opens first. It is also
+  its path under `/a/<token>/`. `Incoming`'s digest leaves the entry out, which the name puts back.
 - Appends to one scene are queued. When one fails, the file is cut back to its last good byte. The same is done at start. A
   partial line left in place would join the next step and spoil both.
 - At start the store counts steps and lists assets, and reads only the last line for the scene's time.
@@ -292,7 +295,7 @@ New messages on `/ws`. `PROTOCOL_VERSION` stays 1.
   - `assets.ts` loads and keeps assets, dropping the least recently used over 512 MB, but never one that the state on
     screen uses. Dropped ones load again when scrubbed to; until then the last picture stays.
   - `scene_body.ts` is a `StageBody`; `shot.ts` answers asks; `timeline.ts` is the bar under the stage.
-- The step checker is in `src/shared/scene.ts`, for the server and the CLI.
+- The step's types are in `src/shared/scene.ts` and its checker in `src/shared/scene_check.ts`, for the server and the CLI.
 - `ModelScene` stays as it is for pushed models. Its file loading moves to `stage/model_load.ts`, which both use.
 - Every command is a ToolOp with its `canRun` and UX model availability: play, step back, step forward, live, agent's
   camera, and a modal scrub. Left and Right already move between artifacts, so steps use other keys.
@@ -381,3 +384,15 @@ screen, and playback that never catches up.
 - **Unexplained:** once, in plain Chromium, the front tab gave no answer within 30 s after 6.7 minutes, while a hidden tab
   did. It was not reproduced. Asking the next page after 10 s covers it only when there is another page. Look for it in
   stage 3.
+
+## Changed while building stage 1
+
+- **Assets** are named `<digest>/<entry>`, so the page needs no lookup from a name to a file.
+- **Messages** from an agent carry the scene's `name` and not its `id`, so the server works out the id in one place.
+- **The CLI** checks every step and finds every file before it sends anything, so a mistake in step 5 does not leave steps
+  1 to 4 behind. It names the step that is wrong.
+- **A step can arrive twice** at a page that opens a scene while steps are being added. Its index tells the page to drop it.
+- **The page** lists a scene with its number of steps, and says that it cannot play them yet. "Download" and "Open in
+  browser" say why they do not apply.
+- **Not in stage 1:** thumbnails for scenes, which come with drawing in stage 2, and `shell` and `visible`, which come with
+  `ask` in stage 3.

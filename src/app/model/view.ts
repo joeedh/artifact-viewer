@@ -61,6 +61,11 @@ export class View {
     return this.versions.some((v) => v > this.version);
   }
 
+  /** Whether the open version has a file to open or save. A scene has only its steps. */
+  get hasFile() {
+    return (this.currentVersion?.entry ?? "") !== "";
+  }
+
   get zoomable() {
     return this.stage.zoomable;
   }

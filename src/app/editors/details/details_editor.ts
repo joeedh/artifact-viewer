@@ -86,7 +86,7 @@ viewer.DetailsEditor {
     const { view, library } = viewerCtx(this.ctx);
     const artifact = view.current;
     const version = view.currentVersion;
-    const key = version ? `${version.token} ${view.versions.length}` : "";
+    const key = version ? `${version.token} ${view.versions.length} ${version.steps ?? ""}` : "";
     if (key === this.shown && Date.now() < this.nextAges) {
       return;
     }
@@ -119,6 +119,7 @@ function facts(project: string, artifact: Artifact, version: VersionInfo) {
     ["Name", info.name],
     ["Pushed", fullTime(version.time)],
     [kindWord(version), fileSize(version.bytes) + size],
+    ...(version.steps === undefined ? [] : [["Steps", version.steps.toLocaleString()]]),
   ];
   const list = el("dl");
   for (const [term, value] of rows) {

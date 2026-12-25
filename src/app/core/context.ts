@@ -79,6 +79,7 @@ function viewStruct(api: DataAPI) {
     ["isNewest", "Newest artifact"],
     ["hasEarlierVersion", "Has an earlier version"],
     ["hasLaterVersion", "Has a later version"],
+    ["hasFile", "Has a file"],
     ["zoomable", "Can zoom"],
     ["turnable", "Can turn"],
     ["hasActualSize", "Has an actual size"],

@@ -4,20 +4,28 @@ import { dirname, join } from "node:path";
 
 import type { FileInfo, Labelled, UpAxis } from "../shared/protocol";
 
-/** What a push says about an artifact, its names already turned into keys. */
-export interface PushMeta {
+/** Files to be sent, and which of them opens first. */
+export interface Upload {
+  files: FileInfo[];
+  entry: string;
+}
+
+/** Where an artifact is filed and what it is called, its names already turned into keys. */
+export interface Heading {
   project: Labelled;
   session: Labelled;
   name: string;
   title: string;
   note?: string;
+}
+
+/** What a push says about an artifact. */
+export interface PushMeta extends Heading, Upload {
   up?: UpAxis;
-  files: FileInfo[];
-  entry: string;
 }
 
 /** An upload being written to its own folder, out of sight until it is committed. */
-export class Incoming {
+export class Incoming<Meta extends Upload = PushMeta> {
   private readonly hash: Hash = createHash("sha256");
   private index = -1;
   private left = 0;
@@ -25,10 +33,10 @@ export class Incoming {
 
   private constructor(
     readonly dir: string,
-    readonly meta: PushMeta
+    readonly meta: Meta
   ) {}
 
-  static async begin(dir: string, meta: PushMeta): Promise<Incoming> {
+  static async begin<Meta extends Upload>(dir: string, meta: Meta): Promise<Incoming<Meta>> {
     await mkdir(join(dir, "files"), { recursive: true });
     const incoming = new Incoming(dir, meta);
     try {

@@ -15,17 +15,24 @@ function needsArtifact(ctx: ContextLike): CanRunResult {
   return unless(viewerCtx(ctx).view.currentVersion !== undefined, "No artifact is open.");
 }
 
+function needsFile(ctx: ContextLike): CanRunResult {
+  const artifact = needsArtifact(ctx);
+  return artifact === true
+    ? unless(viewerCtx(ctx).view.hasFile, "A scene is made of steps, and has no one file.")
+    : artifact;
+}
+
 /** Saves the open version's main file through the browser. */
 export class DownloadOp extends ViewerOp {
   static tooldef() {
     return { ...def("artifact.download", "Download", "Save a copy of this file"), inputs: {} };
   }
 
-  static canRun = needsArtifact;
+  static canRun = needsFile;
 
   static readonly availability: AvailabilityTable = {
     "artifact.download()": {
-      requires: (p) => p.nonEmpty("view.artifact"),
+      requires: (p) => p.and(p.nonEmpty("view.artifact"), p.eq("view.hasFile", true)),
       writes  : [],
       outside : "a file in the browser's downloads",
     },
@@ -49,11 +56,11 @@ export class OpenInBrowserOp extends ViewerOp {
     };
   }
 
-  static canRun = needsArtifact;
+  static canRun = needsFile;
 
   static readonly availability: AvailabilityTable = {
     "artifact.open_in_browser()": {
-      requires: (p) => p.nonEmpty("view.artifact"),
+      requires: (p) => p.and(p.nonEmpty("view.artifact"), p.eq("view.hasFile", true)),
       writes  : [],
       outside : "a new browser tab",
     },

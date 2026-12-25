@@ -115,6 +115,27 @@ test("a pushed web page runs apart from the viewer", async () => {
   await page.context().close();
 });
 
+test("a scene is listed with its steps, and has no file to save", async () => {
+  const { page, errors } = await open();
+  const scene = await client.newScene({ name: "gears", title: "The gears" });
+  await page.waitForFunction(() => (window as any).C.view.currentVersion?.kind === "scene");
+  const details = page.locator("artifact-details-x dl").first();
+  await expect.poll(() => details.textContent()).toContain("Steps0");
+  await client.addStep({ name: "gears", version: scene.version }, { title: "One" });
+  // new steps are announced at most once a second
+  await expect.poll(() => details.textContent(), { timeout: 10_000 }).toContain("Steps1");
+  const reason = await page.evaluate(() => {
+    const C = (window as any).C;
+    return Promise.resolve(C.api.execTool(C, "artifact.download()")).then(
+      () => "",
+      (error: Error) => error.message
+    );
+  });
+  expect(reason).toContain("A scene is made of steps");
+  expect(errors).toEqual([]);
+  await page.context().close();
+});
+
 test("the project tabs show one project at a time", async () => {
   const other = await ViewerClient.connect(
     t.server.url.replace(/^http/, "ws").replace(/\/?$/, "/ws"),

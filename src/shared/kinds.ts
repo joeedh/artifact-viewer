@@ -1,6 +1,6 @@
-/** What sort of viewer a file opens in. */
+/** What sort of viewer an artifact opens in. A scene is made step by step, so no file is one. */
 export type Kind =
-  "image" | "model" | "text" | "markdown" | "html" | "pdf" | "video" | "audio" | "other";
+  "image" | "model" | "text" | "markdown" | "html" | "pdf" | "video" | "audio" | "scene" | "other";
 
 const TYPES: Record<string, [Kind, string]> = {
   png : ["image", "image/png"],
