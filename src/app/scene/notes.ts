@@ -146,6 +146,7 @@ function place(
   notes: readonly Sized[],
   boxes: ReadonlyMap<string, Box>,
   room: Box,
+  taken: Box | undefined,
   scale: number
 ): Box {
   const { tip, size } = note;
@@ -177,6 +178,9 @@ function place(
       if (contains(box, tip, NOTE.dot * scale)) {
         cost += 30;
       }
+      if (taken && overlap(box, taken) > 0) {
+        cost += 20;
+      }
       for (const other of notes) {
         const its = other === note ? undefined : boxes.get(other.id);
         if (other !== note && contains(box, other.tip, NOTE.dot * scale)) {
@@ -200,6 +204,7 @@ function captionOf(
   listed: readonly Pinned[],
   notes: readonly Sized[],
   view: Size,
+  taken: Box | undefined,
   { scale, measure }: Lettering
 ): Caption {
   const edge = EDGE * scale;
@@ -227,7 +232,8 @@ function captionOf(
   const height = total() * NOTE.line * scale + NOTE.padY * 2 * scale;
   const width = longest + pad * 2 + room;
   // at the bottom, unless it hides fewer of the points at the top
-  const [bottom, top] = [view.height - edge - height, edge].map((y) => {
+  const start = taken ? taken.y + taken.height : 0;
+  const [bottom, top] = [view.height - edge - height, start + edge].map((y) => {
     const box = { x: edge, y, width, height };
     return { box, hidden: notes.filter(({ tip }) => contains(box, tip)).length };
   });
@@ -248,8 +254,13 @@ function besideCaption(caption: Caption | undefined, view: Size): Box {
   };
 }
 
-/** Gives every note whose point is in the picture a place. */
-export function arrange(pinned: readonly Pinned[], view: Size, lettering: Lettering): Arranged {
+/** Gives every note whose point is in the picture a place, off the part that is `taken`. */
+export function arrange(
+  pinned: readonly Pinned[],
+  view: Size,
+  lettering: Lettering,
+  taken?: Box
+): Arranged {
   const { scale, measure } = lettering;
   const notes = pinned.flatMap((note): Sized[] => {
     const { tip } = note;
@@ -269,14 +280,15 @@ export function arrange(pinned: readonly Pinned[], view: Size, lettering: Letter
 
   for (;;) {
     const listed = notes.filter((note) => numbered.has(note));
-    const caption = listed.length > 0 ? captionOf(listed, notes, view, lettering) : undefined;
+    const caption =
+      listed.length > 0 ? captionOf(listed, notes, view, taken, lettering) : undefined;
     const room = besideCaption(caption, view);
     const open = notes.filter((note) => !numbered.has(note));
     const boxes = new Map<string, Box>();
     // each in turn, and then again now that the others have places
     for (let round = 0; round < 3; round++) {
       for (const note of open) {
-        boxes.set(note.id, place(note, notes, boxes, room, scale));
+        boxes.set(note.id, place(note, notes, boxes, room, taken, scale));
       }
     }
     const covered = (note: Sized) => {
@@ -285,7 +297,8 @@ export function arrange(pinned: readonly Pinned[], view: Size, lettering: Letter
       const hidden = others.reduce((sum, { id }) => sum + overlap(box, boxes.get(id)!), 0);
       const outside = box.y < room.y || box.y + box.height > room.y + room.height;
       const onPoint = notes.some(({ tip }) => contains(box, tip));
-      return hidden / (box.width * box.height) + (outside || onPoint ? 1 : 0);
+      const onTaken = taken !== undefined && overlap(box, taken) > 0;
+      return hidden / (box.width * box.height) + (outside || onPoint || onTaken ? 1 : 0);
     };
     let [worst, most] = [undefined as Sized | undefined, 0];
     for (const note of open) {

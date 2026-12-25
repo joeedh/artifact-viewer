@@ -147,6 +147,8 @@ test("notes fade, and one that is in both looks follows its point", () => {
       models  : new Set(["m"]),
       nodes   : new Map(),
       surfaces: new Map(),
+      shapes  : new Map(),
+      tints   : [],
       render  : { background: [0, 0, 0], backgroundAlpha: 0, key: [0, 1, 0] },
       orbit   : { target: [0, 0, 0], yaw: 0, pitch: 0, distance: 1, fov: 32 },
       notes   : new Map(Object.entries(notes)),

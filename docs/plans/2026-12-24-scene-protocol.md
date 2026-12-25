@@ -1,6 +1,6 @@
 # 3D scenes an agent can narrate
 
-Status: **stages 1 to 3 are built, 2026-12-24; stages 4 to 6 are not.** The pressure test's results are at the end, and
+Status: **stages 1 to 4 are built, 2026-12-24; stages 5 and 6 are not.** The pressure test's results are at the end, and
 what changed while building is after them.
 
 ## What it is
@@ -60,7 +60,8 @@ As an agent writes it for the CLI:
 ### Models
 
 - `{ asset, up? }`. `up` defaults as for a pushed model: Z for STL, else Y.
-- `{ mesh: { positions, indices, normals?, uvs?, colors? }, up? }`: a mesh from arrays, with no model file.
+- `{ mesh: { positions, indices, normals?, uvs?, colors? }, up? }`: a mesh from arrays, with no model file. Its `up` defaults
+  to the scene's own.
   - This is the safe way to send per-element values: the order is the agent's own. An exporter may split or reorder
     vertices, and arrays made for the original mesh then no longer fit.
 - A model's id is 1 to 64 of `a-z 0-9 _ -`.
@@ -460,3 +461,36 @@ screen, and playback that never catches up.
 - A real phone, other GPUs, a lost WebGL context, and large models. A covering check there may take 65 ms a note.
 - **Still unexplained:** the front tab that once gave no answer. It did not happen again.
 - Playwright's Chromium 153 crashes when minimised with a scene open; see `docs/debugging.md`.
+
+## Changed while building stage 4
+
+- **`up` of a mesh from arrays** defaults to the scene's up axis, so an agent's own coordinates are the scene's.
+- **`colors`** are written like every other color in a step: bytes from 0 to 255, or other numbers from 0 to 1. glTF's are linear.
+- **Normals** are worked out again when `positions` or `indices` change and no `normals` come with them. An STL or OBJ, whose
+  triangles share no vertices, then looks faceted.
+- **The rest of the file's arrays** stay while the number of vertices does. If that changes, `indices` must come too, and the
+  file's UVs and colors are dropped. A mesh moved by bones must keep its number of vertices.
+- **A mesh with colored values** takes no metal and no glow from its material, since both would hide the colors. It is still lit,
+  so `unlit` is the way to read exact colors. Lines on edges take no light.
+- **Values are kept as shares of the field's own range**, so small differences between large numbers survive 32-bit floats.
+- **`categories`** has colors for 0 to 7. Later ones share one grey, named "other" in the legend, and negative ones count as no
+  value. No eight colors can all be told apart by everybody; the first three can. Values that are not whole are a problem.
+- **A field with one value throughout** gets the middle of the map.
+- **The legend** stands in the top right corner and notes keep off it. It takes at most about half the height, and says how many
+  entries were left out. Two fields of the same name with different ranges are told apart by address.
+- **`inspect`** lists the fields that fit each mesh, with their count, least and greatest value.
+- **Memory:** arrays and the meshes made from them count toward the 512 MB limit.
+
+### Tested
+
+- In Chromium's software renderer: colors within 3 of 255 of the map, faces, missing values, lines on edges, the legend, a mesh
+  halfway between two shapes, the same pixels on going back, nodes that share a mesh, and arrays that do not fit.
+- Once, by scripts that were not kept:
+  - All scene page tests with a memory limit of 10 bytes. This found the bug in `docs/debugging.md` about shared arrays.
+  - 491,000 vertices: 13 to 16 ms a frame to blend, without the upload. 980,000 triangles split for a face field in 0.4 s.
+  - Files that NumPy 2.5 saved, sent with the CLI.
+
+### Not yet tested
+
+- A real phone, other GPUs, and the upload time of large meshes.
+- Fields on meshes moved by bones or drawn many times. Lines on edges do not follow bones.

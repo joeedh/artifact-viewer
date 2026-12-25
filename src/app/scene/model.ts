@@ -1,9 +1,10 @@
 import * as THREE from "three";
 
 import type { UpAxis } from "../../shared/protocol";
-import { materialsOf, type LoadedFile } from "../stage/model_load";
+import { disposeAll, materialsOf, type LoadedFile } from "../stage/model_load";
 import { addressesFor } from "./addresses";
 import type { NodeLook, Part } from "./look";
+import { isDrawn, MeshPart, type Drawn } from "./mesh_part";
 import { Surface } from "./surface";
 
 /** A thing in the scene that has a place of its own: a model, a node of one, or part of a node. */
@@ -50,8 +51,8 @@ export class SceneModel {
   readonly object = new THREE.Group();
   readonly nodes = new Map<string, NodePart>();
   readonly surfaces: Surface[] = [];
+  readonly meshes = new Map<THREE.Object3D, MeshPart>();
   readonly materials: ReadonlySet<string>;
-  readonly triangles: number;
   /** About how much memory it takes. */
   readonly bytes: number;
 
@@ -78,7 +79,6 @@ export class SceneModel {
     }
 
     const addressOf = new Map([...this.nodes.values()].map((node) => [node.object, node.address]));
-    let triangles = 0;
     let bytes = 0;
     const counted = new Set<unknown>();
     this.object.traverse((object) => {
@@ -86,9 +86,7 @@ export class SceneModel {
         return;
       }
       const geometry = object.geometry as THREE.BufferGeometry;
-      if (object instanceof THREE.Mesh) {
-        triangles += (geometry.index ?? geometry.attributes.position).count / 3;
-      }
+      this.meshes.set(object, new MeshPart(key, `${key} ${this.meshes.size}`, object));
       if (!counted.has(geometry)) {
         counted.add(geometry);
         for (const attribute of [geometry.index, ...Object.values(geometry.attributes)]) {
@@ -117,8 +115,18 @@ export class SceneModel {
         }
       });
     });
-    this.triangles = Math.round(triangles);
     this.bytes = bytes;
+  }
+
+  get triangles(): number {
+    return [...this.meshes.values()].reduce((sum, mesh) => sum + mesh.triangles, 0);
+  }
+
+  dispose() {
+    this.object.removeFromParent();
+    this.surfaces.forEach((surface) => surface.dispose());
+    this.meshes.forEach((mesh) => mesh.dispose());
+    disposeAll(this.object);
   }
 
   /** Turns the file from its own up axis to the scene's. */
@@ -135,14 +143,6 @@ export class SceneModel {
   ) {
     this.nodes.set(address, new NodePart(this.key, address, object, inside, drawn));
   }
-}
-
-export type Drawn = THREE.Mesh | THREE.Points | THREE.Line;
-
-export function isDrawn(object: THREE.Object3D): object is Drawn {
-  return (
-    object instanceof THREE.Mesh || object instanceof THREE.Points || object instanceof THREE.Line
-  );
 }
 
 // the meshes a node draws itself, and not those of the nodes under it

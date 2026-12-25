@@ -1,8 +1,10 @@
 import { el } from "../editors/parts";
 import { ease, eyeOf, project, type Offset, type Orbit } from "./camera";
+import { layOutLegend, legendWords, paintLegend } from "./legend";
 import type { Look } from "./look";
 import { letteringOf, paintNotes, type NoteStyle } from "./note_paint";
 import { arrange, mixArranged, NOTHING, type Arranged, type Size } from "./notes";
+import { legendOf } from "./shape_looks";
 
 /** Two looks and how far the picture is from one to the other. */
 export interface Blend {
@@ -25,13 +27,13 @@ const VARIABLES = {
   font  : "--font",
 } as const;
 
-/** The notes over a scene on the screen. Bubbles keep their places while the view is moved. */
+/** The notes and the legend over a scene on the screen. Bubbles keep their places while the view is moved. */
 export class NoteLayer {
   readonly element = el("div");
   private readonly canvas = el("canvas");
   /** The same texts for a screen reader. */
   private readonly list = el("ul");
-  private listed: Look["notes"] | undefined;
+  private listed: Look | undefined;
   private size: Size = { width: 0, height: 0 };
   private ratio = 1;
   private places = new WeakMap<Look, Arranged>();
@@ -93,13 +95,16 @@ export class NoteLayer {
 
   /** Draws the notes of `look`, which has just been drawn as `now`. `goalOf` is without glides. */
   draw(look: Look, blend: Blend, now: Aim, goalOf: (look: Look) => Aim) {
-    this.tell(blend.to.notes);
-    if (look.notes.size === 0 && !this.painted) {
+    this.tell(blend.to);
+    const isEmpty = look.notes.size === 0 && look.tints.length === 0;
+    if (isEmpty && !this.painted) {
       this.shown = NOTHING;
       return;
     }
     const g = this.canvas.getContext("2d")!;
     const style = this.style();
+    const legendFor = (one: Look) =>
+      layOutLegend(legendOf(one), this.size, letteringOf(g, style, 1));
     const placesOf = (one: Look) => {
       const known = this.places.get(one);
       if (known) {
@@ -111,7 +116,7 @@ export class NoteLayer {
         text,
         tip: project(anchor.rest, orbit, this.size, offset),
       }));
-      const made = arrange(pinned, this.size, letteringOf(g, style, 1));
+      const made = arrange(pinned, this.size, letteringOf(g, style, 1), legendFor(one));
       this.places.set(one, made);
       return made;
     };
@@ -130,7 +135,11 @@ export class NoteLayer {
       behind: this.behind.has(id),
     }));
     paintNotes(g, this.shown, notes, style, 1);
-    this.painted = look.notes.size > 0;
+    const legend = legendFor(look);
+    if (legend) {
+      paintLegend(g, legend, style, 1);
+    }
+    this.painted = !isEmpty;
   }
 
   /**
@@ -161,11 +170,15 @@ export class NoteLayer {
     return this.unchecked.length > 0 || behind !== before;
   }
 
-  private tell(notes: Look["notes"]) {
-    if (notes !== this.listed) {
-      this.listed = notes;
-      this.list.replaceChildren(...[...notes.values()].map(({ text }) => el("li", "", text)));
-      this.list.hidden = notes.size === 0;
+  private tell(look: Look) {
+    if (look !== this.listed) {
+      this.listed = look;
+      const words = [
+        ...[...look.notes.values()].map(({ text }) => text),
+        ...legendOf(look).map(legendWords),
+      ];
+      this.list.replaceChildren(...words.map((text) => el("li", "", text)));
+      this.list.hidden = words.length === 0;
     }
   }
 

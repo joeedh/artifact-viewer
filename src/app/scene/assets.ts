@@ -1,11 +1,16 @@
 import * as THREE from "three";
 
 import { fileUrl, type VersionInfo } from "../../shared/protocol";
-import { disposeAll, loadModelFile } from "../stage/model_load";
+import type { MeshArrays, ModelSource } from "../../shared/scene";
+import { loadModelFile, modelFrom } from "../stage/model_load";
 import { SceneModel } from "./model";
+import { parseNpy, type NumberArray } from "./npy";
+import { geometryFrom, Shape, type MeshNumbers } from "./shape";
 
 /** About how much memory a scene's models and pictures may take before the oldest are dropped. */
 const MOST_BYTES = 512 * 1024 * 1024;
+
+type Asset = SceneModel | THREE.Texture | NumberArray | Shape;
 
 interface Held<T> {
   readonly ready: Promise<void>;
@@ -20,6 +25,8 @@ interface Held<T> {
 export class SceneAssets {
   private readonly models = new Map<string, Held<SceneModel>>();
   private readonly textures = new Map<string, Held<THREE.Texture>>();
+  private readonly arrays = new Map<string, Held<NumberArray>>();
+  private readonly shapes = new Map<string, Held<Shape>>();
   private uses = 0;
   private closed = false;
 
@@ -29,17 +36,67 @@ export class SceneAssets {
   ) {}
 
   /** The name of one model of a scene. A model with new contents is another model. */
-  static key(id: string, asset: string) {
-    return `${id} ${asset}`;
+  static key(id: string, source: ModelSource) {
+    return `${id} ${"asset" in source ? source.asset : JSON.stringify(namesIn(source.mesh))}`;
   }
 
-  model(key: string): Held<SceneModel> {
+  model(id: string, source: ModelSource): Held<SceneModel> {
+    const key = SceneAssets.key(id, source);
     return this.hold(this.models, key, async () => {
-      const [id] = key.split(" ", 1);
-      const file = await loadModelFile(this.version, key.slice(id.length + 1));
+      const file =
+        "asset" in source
+          ? await loadModelFile(this.version, source.asset)
+          : modelFrom(geometryFrom(await this.numbers(source.mesh)));
       const model = new SceneModel(key, id, file);
       return [model, model.bytes];
     });
+  }
+
+  /** The model that `key` names, once it has loaded. */
+  modelAt(key: string): SceneModel | undefined {
+    return this.models.get(key)?.value;
+  }
+
+  array(asset: string): Held<NumberArray> {
+    return this.hold(this.arrays, asset, async () => {
+      const answer = await fetch(fileUrl(this.version, asset));
+      if (!answer.ok) {
+        throw new Error(`The viewer's server answered ${answer.status}.`);
+      }
+      const array = parseNpy(await answer.arrayBuffer());
+      return [array, array.values.byteLength];
+    });
+  }
+
+  /** An array that has loaded. Throws an error in words if it has not. */
+  arrayAt(asset: string): NumberArray {
+    const { value, error = "It has not loaded." } = this.array(asset);
+    if (!value) {
+      throw new Error(`"${asset.slice(33)}" could not be read. ${error}`);
+    }
+    return value;
+  }
+
+  /** The arrays of `mesh`, all of which have loaded. */
+  numbersAt(mesh: MeshArrays): MeshNumbers {
+    return Object.fromEntries(namesIn(mesh).map(([name, asset]) => [name, this.arrayAt(asset)]));
+  }
+
+  /** A mesh's arrays worked out as `key` names them, by `make` if they are not there yet. */
+  shape(key: string, make: () => Shape): Shape {
+    let held = this.shapes.get(key);
+    if (!held) {
+      const value = make();
+      held = { ready: Promise.resolve(), value, bytes: value.bytes, used: 0 };
+      this.shapes.set(key, held);
+    }
+    held.used = ++this.uses;
+    return held.value!;
+  }
+
+  private async numbers(mesh: MeshArrays): Promise<MeshNumbers> {
+    await Promise.all(namesIn(mesh).map(([, asset]) => this.array(asset).ready));
+    return this.numbersAt(mesh);
   }
 
   texture(asset: string, flipY: boolean): Held<THREE.Texture> {
@@ -87,18 +144,16 @@ export class SceneAssets {
     }
   }
 
-  private *entries(): Generator<[Map<string, unknown>, string, Held<SceneModel | THREE.Texture>]> {
-    for (const map of [this.models, this.textures] as Map<
-      string,
-      Held<SceneModel | THREE.Texture>
-    >[]) {
+  private *entries(): Generator<[Map<string, unknown>, string, Held<Asset>]> {
+    const maps = [this.shapes, this.models, this.textures, this.arrays];
+    for (const map of maps as Map<string, Held<Asset>>[]) {
       for (const [key, held] of map) {
         yield [map, key, held];
       }
     }
   }
 
-  private hold<T extends SceneModel | THREE.Texture>(
+  private hold<T extends Asset>(
     map: Map<string, Held<T>>,
     key: string,
     load: () => Promise<[T, number]>
@@ -134,12 +189,15 @@ export function textureKey(asset: string, flipY: boolean) {
   return `${asset} ${flipY}`;
 }
 
-function free(value: SceneModel | THREE.Texture) {
-  if (value instanceof SceneModel) {
-    value.object.removeFromParent();
-    value.surfaces.forEach((surface) => surface.dispose());
-    disposeAll(value.object);
-  } else {
+/** The assets of a mesh made from arrays, in an order of their own. */
+export function namesIn(mesh: MeshArrays): [string, string][] {
+  return Object.entries(mesh)
+    .map(([name, { asset }]): [string, string] => [name, asset])
+    .sort(([a], [b]) => (a < b ? -1 : 1));
+}
+
+function free(value: Asset) {
+  if ("dispose" in value) {
     value.dispose();
   }
 }

@@ -2,9 +2,11 @@ import type { NoteReport, ShotReport } from "../../shared/scene_report";
 import { SHOT_STYLE } from "../core/theme";
 import { el } from "../editors/parts";
 import { eyeOf, project } from "./camera";
+import { layOutLegend, paintLegend } from "./legend";
 import type { Look } from "./look";
 import { letteringOf, paintNotes, type DrawnNote } from "./note_paint";
 import { arrange, type Size } from "./notes";
+import { legendOf } from "./shape_looks";
 import type { SceneState } from "./state";
 import type { World } from "./world";
 
@@ -57,9 +59,14 @@ export function takeShot(
     behind: anchor.isBehind(eye),
   }));
   const pinned = drawn.map(({ id, tip }) => ({ id, tip, text: look.notes.get(id)!.text }));
-  const arranged = arrange(pinned, size, letteringOf(g, SHOT_STYLE, scale));
+  const lettering = letteringOf(g, SHOT_STYLE, scale);
+  const legend = layOutLegend(legendOf(look), size, lettering);
+  const arranged = arrange(pinned, size, lettering, legend);
   if (withNotes) {
     paintNotes(g, arranged, drawn, SHOT_STYLE, scale);
+  }
+  if (legend) {
+    paintLegend(g, legend, SHOT_STYLE, scale);
   }
   const notes = drawn.map(({ id, behind }): NoteReport => {
     const as = arranged.bubbles.has(id)

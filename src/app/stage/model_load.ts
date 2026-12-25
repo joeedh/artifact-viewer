@@ -154,6 +154,11 @@ function objNames(root: THREE.Object3D): Pick<LoadedFile, "nodes" | "materials">
   };
 }
 
+/** A model of one mesh that came from no file. */
+export function modelFrom(geometry: THREE.BufferGeometry): LoadedFile {
+  return unnamed(solid(geometry));
+}
+
 function unnamed(root: THREE.Object3D): LoadedFile {
   return {
     root,

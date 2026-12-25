@@ -1,5 +1,6 @@
 import type { Vec3 } from "../../shared/scene";
 import { lerp, mixOrbits, type Orbit } from "./camera";
+import { isLike, type ShapeLook, type Tint } from "./shape";
 
 // a look is a whole picture in numbers: every value a scene changes, with the file's own filled in,
 // so that two of them can be mixed
@@ -64,11 +65,22 @@ export interface Part<T> {
   readonly base: T;
 }
 
+/** A map of colors in use, which the legend explains. */
+export interface TintNote {
+  readonly title: string;
+  /** The node that asks for it. */
+  readonly address: string;
+  readonly part: Part<ShapeLook>;
+  readonly which: "surface" | "lines";
+}
+
 export interface Look {
   readonly models: ReadonlySet<string>;
   /** Only what the scene changes. All else is as in its file. */
   readonly nodes: ReadonlyMap<Part<NodeLook>, NodeLook>;
   readonly surfaces: ReadonlyMap<Part<MaterialLook>, MaterialLook>;
+  readonly shapes: ReadonlyMap<Part<ShapeLook>, ShapeLook>;
+  readonly tints: readonly TintNote[];
   readonly render: RenderLook;
   readonly orbit: Orbit;
   readonly notes: ReadonlyMap<string, NoteLook>;
@@ -112,6 +124,23 @@ function mixMaterial(a: MaterialLook, b: MaterialLook, t: number): MaterialLook 
     metalness: lerp(a.metalness, b.metalness, t),
     roughness: lerp(a.roughness, b.roughness, t),
     physical : a.physical || b.physical,
+  };
+}
+
+function mixTint(a: Tint | undefined, b: Tint | undefined, t: number): Tint | undefined {
+  if (!a || !b || !isLike(a, b)) {
+    return b;
+  }
+  return { ...b, range: [lerp(a.range[0], b.range[0], t), lerp(a.range[1], b.range[1], t)] };
+}
+
+function mixShape(a: ShapeLook, b: ShapeLook, t: number): ShapeLook {
+  return {
+    shape  : b.shape,
+    surface: mixTint(a.surface, b.surface, t),
+    lines  : mixTint(a.lines, b.lines, t),
+    from   : a,
+    t,
   };
 }
 
@@ -190,6 +219,13 @@ export function mixLooks(a: Look, b: Look, t: number): Look {
       (look) => look.surfaces,
       (from, to) => mixMaterial(from, to, t)
     ),
+    shapes: mixParts(
+      a,
+      b,
+      (look) => look.shapes,
+      (from, to) => mixShape(from, to, t)
+    ),
+    tints   : b.tints,
     render  : mixRender(a.render, b.render, t),
     // from an empty scene there is nothing to move the camera past
     orbit   : a.models.size === 0 ? b.orbit : mixOrbits(a.orbit, b.orbit, t),

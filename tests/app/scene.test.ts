@@ -196,6 +196,8 @@ describe("mixing looks", () => {
     models  : new Set(models),
     nodes   : new Map(nodes ? [[part, nodes]] : []),
     surfaces: new Map(),
+    shapes  : new Map(),
+    tints   : [],
     render: {
       exposure       : 1,
       background     : [0, 0, 0],

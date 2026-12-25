@@ -84,3 +84,11 @@ took real effort to find, or when you learn a diagnostic technique worth reusing
 - **How to spot it next time:** try the same thing in Electron or an installed Chrome before looking for the bug here.
 - Playwright's own pages report `document.hidden` as false even when minimised, so they never show this. Start Chromium
   yourself and use a bare DevTools socket. An address on its command line may never load; use `Page.navigate`.
+
+### A mesh vanishes or changes after another one is dropped from memory
+
+- **Symptom:** with a very low memory limit, going back to an earlier step of a scene did not give the same picture.
+- **Cause:** `BufferGeometry.dispose()` frees every array the geometry holds, also those it shares with other geometries.
+  Deleting a buffer takes it out of the vertex array object that is bound at the time, and three.js does not notice.
+- **Fix:** `freeUnshared` in `scene/shape.ts` disposes a geometry with only the arrays that are its own.
+- **How to spot it next time:** set `MOST_BYTES` in `scene/assets.ts` to 10 and run the scene page tests.

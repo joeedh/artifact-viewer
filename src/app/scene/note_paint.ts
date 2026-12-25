@@ -25,7 +25,7 @@ const WEIGHT = 500;
 
 type Context = CanvasRenderingContext2D;
 
-const fontOf = (style: NoteStyle, scale: number, weight = WEIGHT) =>
+export const fontOf = (style: NoteStyle, scale: number, weight = WEIGHT) =>
   `${weight} ${NOTE.font * scale}px ${style.font}`;
 
 /** Measures text as `paintNotes` draws it. */
@@ -39,7 +39,7 @@ export function letteringOf(g: Context, style: NoteStyle, scale: number): Letter
   };
 }
 
-function paper(g: Context, box: Box, style: NoteStyle, scale: number) {
+export function paper(g: Context, box: Box, style: NoteStyle, scale: number) {
   g.beginPath();
   g.roundRect(box.x, box.y, box.width, box.height, RADIUS * scale);
   g.fillStyle = style.field;

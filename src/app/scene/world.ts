@@ -20,11 +20,12 @@ import {
   type Orbit,
 } from "./camera";
 import type { Look, MaterialLook, NodeLook, NoteLook, Part, RenderLook } from "./look";
-import { isDrawn, type Drawn, type NodePart, type SceneModel } from "./model";
+import { isDrawn, type Drawn, type MeshPart } from "./mesh_part";
+import type { NodePart, SceneModel } from "./model";
+import type { MeshField } from "./shape";
+import { arraysOf, shapesOf } from "./shape_looks";
 import type { SceneState } from "./state";
 import { linear, type Surface } from "./surface";
-
-type AssetModel = Extract<ModelSource, { asset: string }>;
 
 /** A scene's files in a three.js scene. It works out the look of a state, and draws a look. */
 export class World {
@@ -59,7 +60,8 @@ export class World {
   /** Starts loading what a state needs. Answers whether all of it is here, or has failed. */
   load(state: SceneState): boolean {
     const needed = [
-      ...assetModels(state).map(([id, { asset }]) => this.assets.model(SceneAssets.key(id, asset))),
+      ...Object.entries(state.models).map(([id, source]) => this.assets.model(id, source)),
+      ...arraysOf(state).map((asset) => this.assets.array(asset)),
       ...mapsOf(state).map(([asset, flipY]) => this.assets.texture(asset, flipY)),
     ];
     const loading = needed.filter((held) => held.value === undefined && held.error === undefined);
@@ -91,8 +93,12 @@ export class World {
     for (const { map } of this.shown?.surfaces.values() ?? []) {
       kept.add(map ?? "");
     }
+    for (const { shape } of this.shown?.shapes.values() ?? []) {
+      kept.add(shape.key);
+    }
     for (const state of states) {
-      assetModels(state).forEach(([id, { asset }]) => kept.add(SceneAssets.key(id, asset)));
+      Object.entries(state.models).forEach(([id, source]) => kept.add(SceneAssets.key(id, source)));
+      arraysOf(state).forEach((asset) => kept.add(asset));
       mapsOf(state).forEach(([asset, flipY]) => kept.add(textureKey(asset, flipY)));
     }
     return this.assets.trim(kept);
@@ -106,11 +112,15 @@ export class World {
     const surfaces = this.surfaceLooks(state, models, problems);
     const shownModels = new Set([...models.values()].map(({ key }) => key));
     this.place(shownModels, nodes);
+    const { looks: shapes, tints } = this.shapesOf(state, models, problems);
+    this.place(shownModels, nodes, shapes);
     const orbit = this.resolveCamera(state, models, aspect, problems);
     return {
       models: shownModels,
       nodes,
       surfaces,
+      shapes,
+      tints,
       render: this.renderLook(state),
       orbit,
       notes: this.noteLooks(state, models, problems),
@@ -122,19 +132,20 @@ export class World {
   modelsOf(state: SceneState, problems: string[] = []): Map<string, SceneModel> {
     const models = new Map<string, SceneModel>();
     for (const [id, source] of Object.entries(state.models)) {
-      if (!("asset" in source)) {
-        problems.push(`The viewer cannot draw "${id}" yet, since it is made from arrays.`);
-        continue;
-      }
-      const { value, error } = this.assets.model(SceneAssets.key(id, source.asset));
+      const { value, error } = this.assets.model(id, source);
       if (value) {
-        value.stand(source.up ?? usualUp(source.asset), this.up);
+        value.stand(source.up ?? ("asset" in source ? usualUp(source.asset) : this.up), this.up);
         models.set(id, value);
       } else if (error !== undefined) {
         problems.push(`The model "${id}" could not be loaded: ${error}`);
       }
     }
     return models;
+  }
+
+  /** The fields of a state's meshes that fit them. */
+  fieldsOf(state: SceneState): ReadonlyMap<MeshPart, readonly MeshField[]> {
+    return this.shapesOf(state, this.modelsOf(state), []).fields;
   }
 
   /** A camera on the given side that shows everything in the look on screen. */
@@ -152,11 +163,14 @@ export class World {
 
   /** Changes the scene to `look`. */
   show(look: Look) {
-    this.place(look.models, look.nodes);
+    this.place(look.models, look.nodes, look.shapes);
     for (const key of look.models) {
-      for (const surface of this.assets.model(key).value?.surfaces ?? []) {
-        surface.show(look.surfaces.get(surface) ?? surface.base, (map) =>
-          this.assets.textureAt(map)
+      const model = this.assets.modelAt(key);
+      for (const surface of model?.surfaces ?? []) {
+        surface.show(
+          look.surfaces.get(surface) ?? surface.base,
+          (map) => this.assets.textureAt(map),
+          look.shapes.get(model!.meshes.get(surface.mesh)!)
         );
       }
     }
@@ -197,7 +211,7 @@ export class World {
   /** How many triangles the look on screen has, hidden ones too. */
   get triangles(): number {
     return [...(this.shown?.models ?? [])].reduce(
-      (sum, key) => sum + (this.assets.model(key).value?.triangles ?? 0),
+      (sum, key) => sum + (this.assets.modelAt(key)?.triangles ?? 0),
       0
     );
   }
@@ -217,11 +231,6 @@ export class World {
     const looks = new Map<Part<NodeLook>, NodeLook>();
     for (const [address, node] of Object.entries(state.nodes)) {
       const part = this.find(address, state, models, problems);
-      for (const key of ["data", "fields", "colorBy"] as const) {
-        if (node[key] !== undefined) {
-          problems.push(`The viewer cannot show "${key}" yet, which is set on "${address}".`);
-        }
-      }
       if (part) {
         looks.set(part, nodeLook(part.base, node));
       }
@@ -257,6 +266,11 @@ export class World {
       }
     }
     return looks;
+  }
+
+  private shapesOf(state: SceneState, models: ReadonlyMap<string, SceneModel>, problems: string[]) {
+    const find = (address: string) => this.find(address, state, models, problems);
+    return shapesOf(state, models, this.assets, find, problems);
   }
 
   private renderLook({ render }: SceneState): RenderLook {
@@ -308,6 +322,8 @@ export class World {
       up      : this.up,
       root    : this.root,
       find    : (address: string) => this.find(address, state, models, problems),
+      meshOf: (object: THREE.Object3D) =>
+        [...models.values()].map(({ meshes }) => meshes.get(object)).find(Boolean),
       middleOf: (object: THREE.Object3D) =>
         this.boundsOf(object)?.getCenter(new THREE.Vector3()).toArray() as Vec3 | undefined,
     };
@@ -346,15 +362,20 @@ export class World {
     return part;
   }
 
-  /** Puts the models in the scene and moves their nodes. */
-  private place(models: ReadonlySet<string>, nodes: ReadonlyMap<Part<NodeLook>, NodeLook>) {
+  /** Puts the models in the scene, moves their nodes and gives their meshes their arrays. */
+  private place(models: Look["models"], nodes: Look["nodes"], shapes?: Look["shapes"]) {
     const objects = new Set<THREE.Object3D>();
     for (const key of models) {
-      const model = this.assets.model(key).value;
+      const model = this.assets.modelAt(key);
       if (!model) {
         continue;
       }
       objects.add(model.object);
+      for (const mesh of shapes ? model.meshes.values() : []) {
+        if (mesh.show(shapes!.get(mesh) ?? mesh.base)) {
+          this.boundsAreOld = true;
+        }
+      }
       for (const part of model.nodes.values()) {
         if (part.show(nodes.get(part) ?? part.base)) {
           this.boundsAreOld = true;
@@ -429,12 +450,6 @@ function boxOf(object: Drawn): THREE.Box3 {
   const geometry = object.geometry as THREE.BufferGeometry;
   geometry.boundingBox ?? geometry.computeBoundingBox();
   return geometry.boundingBox!;
-}
-
-function assetModels(state: SceneState): [string, AssetModel][] {
-  return Object.entries(state.models).filter(
-    (entry): entry is [string, AssetModel] => "asset" in entry[1]
-  );
 }
 
 // glTF puts a picture's first row at the top of the surface, and the other formats at the bottom

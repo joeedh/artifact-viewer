@@ -2,10 +2,17 @@ import * as THREE from "three";
 
 import type { UpAxis } from "../../shared/protocol";
 import type { Vec3 } from "../../shared/scene";
-import type { Bounds, ModelReport, PartReport, SceneReport } from "../../shared/scene_report";
+import type {
+  Bounds,
+  FieldReport,
+  ModelReport,
+  PartReport,
+  SceneReport,
+} from "../../shared/scene_report";
 import { isShown } from "./anchors";
 import { eyeOf, toScene } from "./camera";
 import type { NodePart, SceneModel } from "./model";
+import type { MeshField } from "./shape";
 import type { SceneState } from "./state";
 import type { World } from "./world";
 
@@ -13,6 +20,14 @@ import type { World } from "./world";
 const MOST_PARTS = 5000;
 
 const short = (n: number) => Number(n.toPrecision(6));
+
+const describeField = ({ on, values }: MeshField): FieldReport => ({
+  on,
+  count   : values.scaled.length,
+  least   : short(values.least),
+  greatest: short(values.greatest),
+  ...(values.gaps ? { gaps: true } : {}),
+});
 
 /** Lists what a state holds. It leaves the world with the state's nodes in place, but not shown. */
 export function inspectScene(
@@ -23,6 +38,7 @@ export function inspectScene(
   aspect: number
 ): SceneReport {
   const { orbit, problems } = world.look(state, aspect);
+  const fieldsOf = world.fieldsOf(state);
   const inScene = (point: Vec3) => toScene(point, up).map(short) as Vec3;
   const boundsOf = (object?: THREE.Object3D): { bounds?: Bounds } => {
     const box = world.boundsOf(object);
@@ -31,8 +47,11 @@ export function inspectScene(
     }
     // turning the axes can swap which corner is the least
     const [a, b] = [inScene(box.min.toArray()), inScene(box.max.toArray())];
-    const least = a.map((n, i) => Math.min(n, b[i])) as Vec3;
-    return { bounds: [least, a.map((n, i) => Math.max(n, b[i])) as Vec3] };
+    // turning also leaves something next to nothing where there was a 0
+    const most = Math.max(...[...a, ...b].map(Math.abs));
+    const exact = (n: number) => (Math.abs(n) < most * 1e-12 ? 0 : n);
+    const least = a.map((n, i) => exact(Math.min(n, b[i]))) as Vec3;
+    return { bounds: [least, a.map((n, i) => exact(Math.max(n, b[i]))) as Vec3] };
   };
 
   const describePart = (model: SceneModel, part: NodePart): PartReport => {
@@ -48,16 +67,19 @@ export function inspectScene(
     if (!mesh) {
       return report;
     }
-    const geometry = mesh.geometry as THREE.BufferGeometry;
-    const { position } = geometry.attributes;
-    const material = model.surfaces.find((surface) => surface.isOf(mesh))?.materialAddress;
+    // in the numbering that steps use, whatever is drawn
+    const meshPart = model.meshes.get(mesh)!;
+    const { given } = meshPart;
+    const fields = fieldsOf.get(meshPart) ?? [];
+    const material = model.surfaces.find((surface) => surface.mesh === mesh)?.materialAddress;
     return {
       ...report,
-      vertices: position.count,
-      ...(mesh instanceof THREE.Mesh
-        ? { triangles: Math.floor((geometry.index ?? position).count / 3) }
+      vertices: given.attributes.position.count,
+      ...(mesh instanceof THREE.Mesh ? { triangles: meshPart.triangles } : {}),
+      attributes: Object.keys(given.attributes),
+      ...(fields.length > 0
+        ? { fields: Object.fromEntries(fields.map((field) => [field.name, describeField(field)])) }
         : {}),
-      attributes: Object.keys(geometry.attributes),
       ...(material === undefined ? {} : { material }),
     };
   };
@@ -68,7 +90,8 @@ export function inspectScene(
     const parts = [...model.nodes.values()];
     models[id] = {
       // without the digest of the upload, which says nothing
-      file: "asset" in source ? source.asset.slice(source.asset.indexOf("/") + 1) : "",
+      file:
+        "asset" in source ? source.asset.slice(source.asset.indexOf("/") + 1) : "made from arrays",
       ...boundsOf(model.object),
       materials: [...model.materials],
       parts    : parts.slice(0, MOST_PARTS).map((part) => describePart(model, part)),

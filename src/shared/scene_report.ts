@@ -24,6 +24,15 @@ export interface ShotReport {
 /** The least and the greatest corner of a box, in the scene's coordinates. */
 export type Bounds = [Vec3, Vec3];
 
+export interface FieldReport {
+  on: "vertex" | "corner" | "face" | "edge";
+  count: number;
+  least: number;
+  greatest: number;
+  /** Whether some have no value. */
+  gaps?: true;
+}
+
 export interface PartReport {
   address: string;
   /** Undefined for a part that draws nothing, itself or below it. */
@@ -34,6 +43,8 @@ export interface PartReport {
   vertices?: number;
   triangles?: number;
   attributes?: string[];
+  /** The fields that steps put on it, by name, and that fit it. */
+  fields?: Record<string, FieldReport>;
   material?: string;
   /** How many meshes it draws, where there are several. Each has an address of its own. */
   meshes?: number;

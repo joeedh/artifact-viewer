@@ -4,7 +4,8 @@ import type { UpAxis } from "../../shared/protocol";
 import type { NoteAnchor as Pin, Vec3 } from "../../shared/scene";
 import { toDrawing } from "./camera";
 import type { NoteAnchor } from "./look";
-import { isDrawn, type Drawn, type NodePart } from "./model";
+import { drawnIn, isDrawn, type MeshPart } from "./mesh_part";
+import type { NodePart } from "./model";
 
 /** How much nearer than its point, as a share of the distance, a thing must be to cover it. */
 const CLEAR = 0.005;
@@ -17,6 +18,8 @@ export interface Surroundings {
   readonly root: THREE.Object3D;
   /** The part at an address, having noted a problem if there is none. */
   find(address: string): NodePart | undefined;
+  /** The part that holds the arrays of a mesh. */
+  meshOf(object: THREE.Object3D): MeshPart | undefined;
   /** The middle of the box round what an object draws, in the drawing. */
   middleOf(object: THREE.Object3D): Vec3 | undefined;
 }
@@ -41,11 +44,12 @@ export function anchorOf(pin: Pin, around: Surroundings): NoteAnchor | string | 
       return `A note can name a vertex of one mesh, and "${pin.node}" has ${drawn.length}.`;
     }
     const [object] = drawn;
-    const { count } = (object.geometry as THREE.BufferGeometry).attributes.position;
+    const mesh = around.meshOf(object)!;
+    const { count } = mesh.given.attributes.position;
     if (pin.vertex >= count) {
       return `There is no vertex ${pin.vertex} in "${pin.node}", which has ${count}.`;
     }
-    return fixed(object, vertexOf(object, pin.vertex), part, around);
+    return fixed(object, mesh.vertexAt(pin.vertex).toArray() as Vec3, part, around);
   }
   if (pin.point) {
     return fixed(part.inside, pin.point, part, around);
@@ -82,29 +86,6 @@ function fixed(
   };
 }
 
-function vertexOf(object: Drawn, index: number): Vec3 {
-  const vertex = new THREE.Vector3();
-  if (object instanceof THREE.Mesh) {
-    object.getVertexPosition(index, vertex);
-  } else {
-    vertex.fromBufferAttribute(
-      (object.geometry as THREE.BufferGeometry).attributes.position,
-      index
-    );
-  }
-  return vertex.toArray() as Vec3;
-}
-
-function drawnIn(object: THREE.Object3D): Drawn[] {
-  const drawn: Drawn[] = [];
-  object.traverse((inner) => {
-    if (isDrawn(inner)) {
-      drawn.push(inner);
-    }
-  });
-  return drawn;
-}
-
 export function isShown(object: THREE.Object3D): boolean {
   return object.visible && (object.parent === null || isShown(object.parent));
 }
@@ -121,7 +102,7 @@ function covering(root: THREE.Object3D, eye: Vec3, point: Vec3): THREE.Object3D 
   const ray = new THREE.Raycaster(from, way.normalize(), 0, distance * (1 - CLEAR));
   const meshes: THREE.Object3D[] = [];
   root.traverseVisible((object) => {
-    if (object instanceof THREE.Mesh) {
+    if (object instanceof THREE.Mesh && isDrawn(object)) {
       meshes.push(object);
     }
   });

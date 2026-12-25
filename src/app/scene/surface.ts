@@ -2,9 +2,8 @@ import * as THREE from "three";
 
 import type { Vec3 } from "../../shared/scene";
 import type { MaterialLook, Part } from "./look";
-
-/** How much nearer the camera one overlay layer draws a line or a point, as a share of its distance. */
-const SHIFT = 0.002;
+import { Paint } from "./paint";
+import type { ShapeLook } from "./shape";
 
 type AnyMaterial = THREE.Material & {
   color?: THREE.Color;
@@ -17,16 +16,20 @@ type AnyMaterial = THREE.Material & {
 
 type Style = "own" | "physical" | "unlit";
 
+const WHITE: Vec3 = [1, 1, 1];
+const BLACK: Vec3 = [0, 0, 0];
+
 /** One material of one mesh, which the scene can change without changing the file's. */
 export class Surface implements Part<MaterialLook> {
   readonly base: MaterialLook;
   private readonly own: AnyMaterial;
-  private made: { style: Style; material: AnyMaterial; shift: { value: number } } | undefined;
+  private made: { style: Style; material: AnyMaterial; paint: Paint } | undefined;
   private shown: MaterialLook;
+  private shownShape: ShapeLook | undefined;
 
   constructor(
     readonly model: string,
-    private readonly mesh: THREE.Mesh | THREE.Points | THREE.Line,
+    readonly mesh: THREE.Mesh | THREE.Points | THREE.Line,
     /** Its place in the mesh's list of materials, where it has a list. */
     private readonly place: number | undefined,
     /** The address of its material, where the file names materials. */
@@ -50,31 +53,46 @@ export class Surface implements Part<MaterialLook> {
     };
   }
 
-  isOf(mesh: THREE.Object3D): boolean {
-    return this.mesh === mesh;
-  }
-
-  show(look: MaterialLook, textureOf: (asset: string) => THREE.Texture | undefined) {
-    if (look === this.shown) {
+  /** `shape` is the look of the mesh's arrays, where that is not the file's. */
+  show(
+    look: MaterialLook,
+    textureOf: (asset: string) => THREE.Texture | undefined,
+    shape?: ShapeLook
+  ) {
+    if (look === this.shown && shape === this.shownShape) {
       return;
     }
     this.shown = look;
-    if (look === this.base) {
+    this.shownShape = shape;
+    const tint = shape?.surface;
+    const hasNewColors = shape?.shape.hasNewColors ?? false;
+    const vertexColors =
+      hasNewColors ||
+      (this.own.vertexColors && (!shape || "color" in shape.shape.given.attributes));
+    if (look === this.base && !tint && vertexColors === this.own.vertexColors) {
       this.put(this.own);
       return;
     }
     const style = this.styleOf(look);
     if (this.made?.style !== style) {
-      this.made?.material.dispose();
+      this.made?.paint.dispose();
       this.made = this.make(style);
     }
-    const { material, shift } = this.made;
+    const { material, paint } = this.made;
     this.put(material);
 
-    material.color?.setRGB(...look.color);
-    material.emissive?.setRGB(...look.emissive);
+    // the file's own color would tint the colors that a step gives the vertices
+    const isPlain = look.color.every((n, i) => n === this.base.color[i]);
+    material.color?.setRGB(...(hasNewColors && isPlain ? WHITE : look.color));
+    // metal has no color of its own, and neither has what glows, so both would hide the values
+    material.emissive?.setRGB(...(tint ? BLACK : look.emissive));
+    paint.setTint(tint);
+    if (material.vertexColors !== vertexColors) {
+      material.vertexColors = vertexColors;
+      material.needsUpdate = true;
+    }
     if (material.metalness !== undefined) {
-      material.metalness = look.metalness;
+      material.metalness = tint ? 0 : look.metalness;
       material.roughness = look.roughness;
     }
     const map = (look.map === undefined ? undefined : textureOf(look.map)) ?? this.own.map ?? null;
@@ -98,12 +116,12 @@ export class Surface implements Part<MaterialLook> {
     // WebGL's own offset does nothing for lines and points
     material.polygonOffset = filled && look.overlay > 0;
     material.polygonOffsetFactor = material.polygonOffsetUnits = -look.overlay;
-    shift.value = filled ? 0 : look.overlay * SHIFT;
+    paint.setLayer(filled ? 0 : look.overlay);
   }
 
   dispose() {
     this.put(this.own);
-    this.made?.material.dispose();
+    this.made?.paint.dispose();
   }
 
   private put(material: THREE.Material) {
@@ -137,27 +155,8 @@ export class Surface implements Part<MaterialLook> {
       // a color to be read against a legend must reach the screen as it is
       material.toneMapped = false;
     }
-    return { style, material, shift: addShift(material) };
+    return { style, material, paint: new Paint(material) };
   }
-}
-
-// draws the material as if it were nearer the camera, in depth alone, by a share of the distance
-function addShift(material: THREE.Material): { value: number } {
-  const shift = { value: 0 };
-  material.onBeforeCompile = (shader) => {
-    shader.uniforms.overlayShift = shift;
-    shader.vertexShader = `uniform float overlayShift;
-${shader.vertexShader.replace(
-  "#include <project_vertex>",
-  `#include <project_vertex>
-if (overlayShift > 0.0) {
-  float nearer = gl_Position.w * (1.0 - overlayShift);
-  gl_Position.z = (projectionMatrix[3][2] / nearer - projectionMatrix[2][2]) * gl_Position.w;
-}`
-)}`;
-  };
-  material.customProgramCacheKey = () => "overlay-shift";
-  return shift;
 }
 
 /** A color as three.js works with it. */
