@@ -1,6 +1,6 @@
 # 3D scenes an agent can narrate
 
-Status: **stages 1 to 4 are built, 2026-12-24; stages 5 and 6 are not.** The pressure test's results are at the end, and
+Status: **stages 1 to 5 are built, 2026-12-25; stage 6 is not.** The pressure test's results are at the end, and
 what changed while building is after them.
 
 ## What it is
@@ -470,8 +470,9 @@ screen, and playback that never catches up.
   triangles share no vertices, then looks faceted.
 - **The rest of the file's arrays** stay while the number of vertices does. If that changes, `indices` must come too, and the
   file's UVs and colors are dropped. A mesh moved by bones must keep its number of vertices.
-- **A mesh with colored values** takes no metal and no glow from its material, since both would hide the colors. It is still lit,
-  so `unlit` is the way to read exact colors. Lines on edges take no light.
+- **A mesh with colored values** takes no light, since light washed the colors out until they no longer matched the legend. They
+  only darken where the surface turns away from the viewer, which shows the shape. `unlit` leaves that out too. Lines on edges
+  are drawn plain.
 - **Values are kept as shares of the field's own range**, so small differences between large numbers survive 32-bit floats.
 - **`categories`** has colors for 0 to 7. Later ones share one grey, named "other" in the legend, and negative ones count as no
   value. No eight colors can all be told apart by everybody; the first three can. Values that are not whole are a problem.
@@ -494,3 +495,22 @@ screen, and playback that never catches up.
 
 - A real phone, other GPUs, and the upload time of large meshes.
 - Fields on meshes moved by bones or drawn many times. Lines on edges do not follow bones.
+
+## Changed while building stage 5
+
+- **`skills/show-scene/`** is the skill. Its `steps.md` is the one reference for what a step may hold, and
+  `docs/protocol.md` points to it. A test runs every example in it through the step checker.
+- **Two agents tried the skill** on 2026-12-25. They knew only its two files: one told a story about a mesh from arrays,
+  the other about a model file it had not seen. Both scenes came out right. What they found:
+  - **Lit colors did not match the legend.** Light washed them out from above and darkened them from below. Colored meshes now
+    take no light, and only darken where they turn away from the viewer.
+  - **A framed camera moved when a part did**, which spoiled a before and after. That is as designed, since it follows what it
+    frames, but the skill did not say so. It now does, and says to copy the camera that `inspect` prints to hold it still.
+  - **`inspect` gave no positions**, so a part could not be moved by an amount. It now prints each part's `position`, and its
+    `rotation` and `scale` where there are any.
+  - Smaller gaps in the text: pitch below 0, margins below 1, faded covers, grey gaps on a grey stage.
+- **Asked for and not built:**
+  - a note on a face, and framing a point with a radius;
+  - a shot partway through a transition;
+  - replacing or removing a bad step;
+  - the width of a model's own lines.

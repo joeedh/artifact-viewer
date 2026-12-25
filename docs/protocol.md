@@ -1,7 +1,8 @@
 # Protocol and access
 
 How a program talks to the viewer, and who may. The types are in `src/shared/protocol.ts`. The
-plan (`docs/plans/2026-12-20-artifact-viewer.md`) gives the reasons.
+plans give the reasons: `docs/plans/2026-12-20-artifact-viewer.md` for the whole, and
+`docs/plans/2026-12-24-scene-protocol.md` for 3D scenes.
 
 ## Finding the viewer
 
@@ -26,12 +27,52 @@ plan (`docs/plans/2026-12-20-artifact-viewer.md`) gives the reasons.
   order, as binary frames cut anywhere. One upload at a time per connection.
 - `project` and `session` in a push override the ones given in `hello`.
 - Replies: `pushed { ref, id, version, unchanged }` or `error { ref?, code, message }`. Codes:
-  `bad-message`, `bad-path`, `too-large`, `busy`, `timeout`, `not-allowed`, `failed`.
+  `bad-message`, `bad-path`, `too-large`, `busy`, `timeout`, `not-allowed`, `not-found`, `conflict`,
+  `no-viewer`, `failed`.
 - A viewer may send `thumb { id, version, data }`, a WebP in base64 of at most 256 KB. The first
-  one for a version is kept.
+  one for a version is kept. For a scene it also says which `step` it shows, and a later step's
+  replaces it.
+
+## 3D scenes
+
+A scene is an artifact that an agent adds steps to. Each step is a JSON patch to the scene, and the
+steps are kept in order. `skills/show-scene/steps.md` lists what a step may hold, and
+`src/shared/scene_check.ts` checks it. `artifact scene help` lists the commands.
+
+**From an agent**, which names a scene by `name` and `version`, with `project` and `session` as in a push:
+
+- `scene-new { ref, name, title?, note?, up? }` → `scene { ref, id, version }`. A name in use gets a
+  new version. A name holds either scenes or pushed files, never both.
+- `scene-asset { ref, name, version, files, entry }`, then the bytes as in a large push →
+  `asset { ref, asset }`. A step uses the file as `{ "asset": "<digest>/<entry>" }`.
+- `scene-step { ref, name, version, step, expect? }` → `stepped { ref, index }`, counted from 1. `expect`
+  is the number the step should get. If the same step has that number already, the answer is the
+  same again, so a resend is harmless. Anything else is a `conflict`.
+- `ask { ref, name, version, what: "shot" | "inspect", step?, width?, height?, notes? }` →
+  `answer { ref, report, bytes }`, then the PNG's bytes in binary frames for a shot. The reports' types
+  are in `src/shared/scene_report.ts`.
+
+**From a page:**
+
+- `hello` may say `shell: "electron" | "desktop" | "phone"` and `visible`, and `visible { visible }` follows
+  each change. Only a page that gives its `shell` is asked questions.
+- `scene-open { id, version, from, once? }` → `scene-log { id, version, from, steps, total }`, in parts, and
+  then `scene-step { id, version, index, step }` for each new step. A step may arrive twice; its index
+  tells. With `once` only the log comes.
+- `ask { ref, id, version, what, step, width, height, notes }` comes from the server, and the page answers
+  `answer { ref, report, bytes }` and the bytes, or `answer { ref, error }`.
+
+**Whom the server asks:** visible pages before hidden ones, and among those the ones with the scene open
+first. Phones come last. After 10 seconds it asks another page too, and after 45 it gives up. With no page open
+it answers `no-viewer` at once.
+
+**On disk**, a scene's version holds `steps.jsonl`, `assets.jsonl` and `files/<digest>/`. The first two are only
+ever added to.
 
 ## Limits
 
+- A scene: 5,000 steps of at most 256 KB each, 64 MB of steps and 4 GB of files. A picture: 16 to
+  4,096 pixels a side.
 - 1 GB per push, 2,000 files, 16 MB per frame.
 - Titles and names at most 200 characters, notes at most 4,000.
 - An upload that is silent for 30 seconds is dropped, and so is one whose connection closes.

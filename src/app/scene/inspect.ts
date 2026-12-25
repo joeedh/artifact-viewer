@@ -55,8 +55,15 @@ export function inspectScene(
   };
 
   const describePart = (model: SceneModel, part: NodePart): PartReport => {
+    const { position, quaternion, scale } = part.object;
+    const isTurned = Math.abs(quaternion.w) < 1 - 1e-9;
     const report: PartReport = {
-      address: part.address,
+      address : part.address,
+      position: position.toArray().map(short) as Vec3,
+      ...(isTurned ? { rotation: quaternion.toArray().map(short) as PartReport["rotation"] } : {}),
+      ...(scale.toArray().every((n) => n === 1)
+        ? {}
+        : { scale: scale.toArray().map(short) as Vec3 }),
       ...boundsOf(part.object),
       ...(isShown(part.object) ? {} : { visible: false }),
     };

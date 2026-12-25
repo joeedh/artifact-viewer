@@ -37,6 +37,11 @@ export interface PartReport {
   address: string;
   /** Undefined for a part that draws nothing, itself or below it. */
   bounds?: Bounds;
+  /** Where it stands, in the terms that a step's `nodes` takes. */
+  position: Vec3;
+  /** A quaternion, where it is turned. */
+  rotation?: [number, number, number, number];
+  scale?: Vec3;
   /** False for a part that is hidden, itself or by what it is in. */
   visible?: false;
   /** For a part that draws one mesh of its own. */

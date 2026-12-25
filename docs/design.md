@@ -41,6 +41,32 @@ The viewer's look and layout, and why. The colours and sizes are in `src/app/cor
 - The details: title, note, project, session, name, time, size, versions, files and the file
   commands.
 
+## 3D scenes
+
+- **The bar** under the stage appears only for a scene with steps: Previous, Play, Next, the timeline
+  with the step's number and title, and Live. On a phone the timeline has a row of its own.
+- **The timeline** has a tick for each step, spaced by how long it plays. An agent's thinking time
+  takes none of it.
+- **Two things are kept apart:** where the user is in time, and who holds the camera.
+  - "Live" goes to the newest step. Scrubbing, playing and stepping leave it.
+  - "Agent's camera" shows only once the user has turned, moved or zoomed the view. It glides back to the camera
+    of the step on screen.
+  - The user's hand always wins. New steps never move a view that the user has taken.
+- **Every change moves**, for at least 300 ms, so the user sees what became what. With reduced motion
+  the camera cuts and the picture cross-fades.
+- **Notes** are bubbles in the chrome's field and ink colours, with an arrow to their point. The arrow is dim and
+  dashed when something covers the point. They keep still while the view turns, and settle again
+  when it rests. Those that find no room become numbers with a list.
+- **The legend** stands in the top right corner of the stage, on the same paper as notes, which keep
+  off it. It shows each field's name, its colours and the values at both ends.
+- **A mesh coloured by values takes no light**, which would change the colours, and only darkens where it turns
+  away from the viewer.
+- **Hues on the stage are the data's.** `viridis`, `magma` and `coolwarm` keep their order without colour
+  vision. The eight colours of `categories` do not all stay apart for everybody, so the legend
+  names each one, and later categories share a grey.
+- **Pictures for agents** always use the light style and the agent's camera, whatever the user sees.
+- **Keys:** Space plays and pauses, `,` and `.` step, L goes live, C returns to the agent's camera.
+
 ## Behaviour
 
 - **Follow newest** opens each new artifact as it arrives. Opening an older one turns it off, so a

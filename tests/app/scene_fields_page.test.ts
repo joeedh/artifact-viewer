@@ -91,6 +91,37 @@ test("each face has the color of its own value, and none is grey", async () => {
   await page.context().close();
 });
 
+test("light does not change the colors for values, and the shape still shows", async () => {
+  const { scene, say } = await square();
+  const values = await send(scene, "values.npy", npy([10, 20], [2]));
+  const metal = { unlit: null, metalness: 1, roughness: 0.1, emissive: "#ff0000" };
+  const node = {
+    material: metal,
+    fields  : { q: { on: "face" as const, values } },
+    colorBy : { field: "q", map: "viridis" as const, range: [0, 40] as [number, number] },
+  };
+  await say({ nodes: { s: node }, render: { exposure: 3 } });
+  await say({ camera: { frame: "s", from: "bottom", margin: 1.6 } });
+  await say({ camera: { frame: "s", from: [0, 20], margin: 1.6 } });
+  await say({ nodes: { s: { colorBy: null } } });
+  const { page, errors } = await open();
+  await rest(page, 5);
+  const seen = async (step: number, at: [number, number]) =>
+    (await colorsAt(page, (await client.shot(scene, { step, ...SIZE })).png, [at]))[0];
+  const wanted = colorOf("viridis", 0.25);
+  expectColor(await seen(2, LOWER), wanted);
+  expectColor(await seen(3, [0.65, 0.35]), wanted);
+  // seen at a slant it is darker, by the same share in each part of the color
+  const slanted = await seen(4, [0.6, 0.53]);
+  const shares = slanted.map((n, i) => (n / wanted[i]) ** 2.2);
+  expect(Math.max(...shares)).toBeLessThan(0.8);
+  expect(Math.max(...shares) - Math.min(...shares)).toBeLessThan(0.06);
+  // and once the values are gone, the light is back
+  expect((await seen(5, [0.6, 0.53]))[0]).toBeGreaterThan(200);
+  expect(errors).toEqual([]);
+  await page.context().close();
+});
+
 test("a legend says what the colors mean, on the screen and in shots", async () => {
   const { scene, say } = await square();
   const values = await send(scene, "values.npy", npy([0, 1, 2, 3], [4]));

@@ -17,7 +17,6 @@ type AnyMaterial = THREE.Material & {
 type Style = "own" | "physical" | "unlit";
 
 const WHITE: Vec3 = [1, 1, 1];
-const BLACK: Vec3 = [0, 0, 0];
 
 /** One material of one mesh, which the scene can change without changing the file's. */
 export class Surface implements Part<MaterialLook> {
@@ -84,15 +83,14 @@ export class Surface implements Part<MaterialLook> {
     // the file's own color would tint the colors that a step gives the vertices
     const isPlain = look.color.every((n, i) => n === this.base.color[i]);
     material.color?.setRGB(...(hasNewColors && isPlain ? WHITE : look.color));
-    // metal has no color of its own, and neither has what glows, so both would hide the values
-    material.emissive?.setRGB(...(tint ? BLACK : look.emissive));
+    material.emissive?.setRGB(...look.emissive);
     paint.setTint(tint);
     if (material.vertexColors !== vertexColors) {
       material.vertexColors = vertexColors;
       material.needsUpdate = true;
     }
     if (material.metalness !== undefined) {
-      material.metalness = tint ? 0 : look.metalness;
+      material.metalness = look.metalness;
       material.roughness = look.roughness;
     }
     const map = (look.map === undefined ? undefined : textureOf(look.map)) ?? this.own.map ?? null;

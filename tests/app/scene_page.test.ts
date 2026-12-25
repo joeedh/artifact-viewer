@@ -368,6 +368,7 @@ test("inspect lists addresses, sizes and materials", async () => {
   ]);
   expect(parts[2]).toEqual({
     address   : "m/Box",
+    position  : [1.2, 0.4, 0],
     bounds: [
       [0.9, 0.1, -0.3],
       [1.5, 0.7, 0.3],
@@ -466,5 +467,21 @@ test("inspect answers in the scene's own coordinates when Z is up", async () => 
   expect(size[1] - size[0]).toBeCloseTo(1, 3);
   expect(size[1]).toBeCloseTo(1.1, 3);
   expect((await client.shot(scene)).report.notes[0].status).not.toBe("off-screen");
+  await page.context().close();
+});
+
+test("the camera that inspect prints stays still when a part moves", async () => {
+  const { scene } = await tell({ camera: { frame: "all", from: "front" } });
+  const { page, errors } = await open();
+  await rest(page, 1);
+  const { camera, models } = await client.inspect(scene, 1);
+  const [x, y, z] = models.m.parts.find(({ address }) => address === "m/Box")!.position;
+  const nodes = { "m/Box": { position: [x + 3, y, z] as [number, number, number] } };
+  await client.addStep(scene, { nodes });
+  await client.addStep(scene, { camera });
+  // framed, it steps back to take in the part, and given a place it does not
+  expect((await client.inspect(scene, 2)).camera).not.toEqual(camera);
+  expect((await client.inspect(scene, 3)).camera).toEqual(camera);
+  expect(errors).toEqual([]);
   await page.context().close();
 });

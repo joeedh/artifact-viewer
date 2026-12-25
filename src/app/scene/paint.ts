@@ -49,6 +49,19 @@ const FRAGMENT = `
 `;
 
 /**
+ * How bright a color for a value stays where its surface is seen edge on. It is darkest there and
+ * nowhere brighter than in the legend, and no light changes its hue, so the values can be read.
+ */
+const EDGE_ON = 0.4;
+
+const SHADE = `
+#ifdef SHOWS_FIELD
+outgoingLight = diffuseColor.rgb *
+  mix(${EDGE_ON}, 1.0, abs(dot(normalize(normal), normalize(vViewPosition))));
+#endif
+`;
+
+/**
  * What the viewer adds to a material's shader: a shift in depth, as if the material were nearer the
  * camera, and the colors of a field, looked up for each pixel.
  */
@@ -57,9 +70,11 @@ export class Paint {
   private readonly colors: { value: THREE.DataTexture | null } = { value: null };
   private readonly scale = { value: new THREE.Vector2() };
   private readonly steps = { value: false };
+  private readonly toneMapped: boolean;
   private map: string | undefined;
 
   constructor(private readonly material: THREE.Material) {
+    this.toneMapped = material.toneMapped;
     const gap = { value: new THREE.Color(NO_VALUE) };
     material.onBeforeCompile = (shader) => {
       Object.assign(shader.uniforms, {
@@ -77,6 +92,11 @@ export class Paint {
       const colored = "#include <color_fragment>";
       shader.fragmentShader =
         FRAGMENT_HEAD + shader.fragmentShader.replace(colored, colored + FRAGMENT);
+      // an unlit material has no normals, and draws the color as it is
+      if (shader.fragmentShader.includes("#include <normal_fragment_begin>")) {
+        const last = "#include <opaque_fragment>";
+        shader.fragmentShader = shader.fragmentShader.replace(last, SHADE + last);
+      }
     };
     material.customProgramCacheKey = () => "viewer-paint";
   }
@@ -96,6 +116,7 @@ export class Paint {
       } else {
         delete material.defines.SHOWS_FIELD;
       }
+      material.toneMapped = tint ? false : this.toneMapped;
       material.needsUpdate = true;
     }
     if (!tint) {

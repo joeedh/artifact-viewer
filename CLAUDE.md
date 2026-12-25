@@ -35,6 +35,9 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
     `docs/plans/2026-12-24-scene-protocol.md` has the design.
   - `uxmodel/`: the declarations and reader page for path.ux's UX model.
 - `src/electron`: main process (starts the server, opens a sandboxed window) and preload.
+- `skills/`: skills that teach agents to push files (`push-artifact`) and tell scenes (`show-scene`).
+  `skills/show-scene/steps.md` is the reference for what a step may hold, so change it along with
+  `src/shared/scene_check.ts`. A test runs its examples through that checker.
 - `vendor/path.ux`: the path.ux submodule. Don't edit or commit it without asking.
 - `docs/design.md` gives the look, `docs/uxmodel-feedback.md` the UX model's rough edges.
 
