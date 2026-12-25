@@ -10,11 +10,14 @@ import type {
   UpAxis,
 } from "../shared/protocol";
 import type { SceneStep } from "../shared/scene";
+import type { HeardComment } from "../shared/scene_comment";
 import type { SceneReport, ShotReport } from "../shared/scene_report";
 import type { Bundle } from "./bundle";
 
 const CHUNK = 1024 * 1024;
 const PATIENCE = 60_000;
+/** The server pings every 15 seconds, so after this long without one it has gone. */
+const SILENCE = 45_000;
 
 export interface PushOptions {
   name: string;
@@ -36,6 +39,9 @@ export type Pushed = Omit<Answer<"pushed">, "type" | "ref">;
 /** A message, with the picture that came after it where one did. */
 type Received = ServerMessage & { data?: Buffer };
 type Waiting = { done(message: Received): void; failed(error: Error): void };
+
+/** Why the viewer refused a request. Any other error means that it could not be asked. */
+export class RefusedByViewer extends Error {}
 
 /** What to draw, where it is not the newest step at 1280 by 800 with its notes. */
 export type ShotOptions = Pick<AskMessage, "step" | "width" | "height" | "notes">;
@@ -146,6 +152,33 @@ export class ViewerClient {
     return answer.report as SceneReport;
   }
 
+  /**
+   * Waits for what the person says about a scene, in any of its versions, after comment number
+   * `after`. Without `wait`, in seconds, it waits as long as the viewer is there. `silence` is how
+   * long the viewer may send nothing at all, in milliseconds.
+   */
+  async listen(
+    name: string,
+    { after, wait }: { after?: number; wait?: number } = {},
+    silence = SILENCE
+  ): Promise<HeardComment[]> {
+    const request = {
+      type: "scene-listen",
+      name,
+      ...(after === undefined ? {} : { after }),
+      ...(wait === undefined ? {} : { wait }),
+    } as const;
+    const heard = await this.ask("heard", request, undefined, (reply) =>
+      this.whileAlive(reply, silence)
+    );
+    return heard.comments;
+  }
+
+  /** Says that the comments up to number `to` have reached the agent. */
+  async delivered(name: string, to: number) {
+    await this.send(JSON.stringify({ type: "scene-delivered", name, to } satisfies ClientMessage));
+  }
+
   close() {
     this.socket.close();
   }
@@ -183,7 +216,8 @@ export class ViewerClient {
   private async ask<T extends ServerMessage["type"]>(
     type: T,
     request: Request,
-    bundle?: Bundle
+    bundle?: Bundle,
+    limit = (reply: Promise<Received>) => this.inTime(reply)
   ): Promise<Answer<T> & { data?: Buffer }> {
     const ref = `${request.type}-${++this.refs}`;
     let answered = false;
@@ -197,9 +231,12 @@ export class ViewerClient {
       this.socket.terminate();
       throw error;
     }
-    const answer = await this.inTime(reply);
+    const answer = await limit(reply);
     if (answer.type === "error") {
-      throw new Error(answer.message);
+      // a viewer that does not know a message has been running since before it was thought of
+      const old = answer.message.includes("no type this server knows");
+      const help = " The viewer that is running is older than this command. Restart it.";
+      throw new RefusedByViewer(answer.message + (old ? help : ""));
     }
     if (answer.type !== type) {
       throw new Error(`The viewer answered with "${answer.type}" in place of "${type}".`);
@@ -241,6 +278,22 @@ export class ViewerClient {
       return await Promise.race([reply, late]);
     } finally {
       clearTimeout(timer);
+    }
+  }
+
+  private async whileAlive(reply: Promise<Received>, silence: number): Promise<Received> {
+    let timer: NodeJS.Timeout | undefined;
+    const heard = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => this.socket.terminate(), silence);
+    };
+    heard();
+    this.socket.on("ping", heard);
+    try {
+      return await reply;
+    } finally {
+      clearTimeout(timer);
+      this.socket.off("ping", heard);
     }
   }
 

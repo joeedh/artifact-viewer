@@ -22,6 +22,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - `src/server`: one HTTP and WebSocket server. `store.ts` keeps versions on disk under
   `~/.artifact-viewer`, `hub.ts` handles pushes and viewers, `http.ts` serves the page and files,
   `asks.ts` passes agents' questions to an open page,
+  `comments.ts` keeps what the user says about a scene and gives it to the agent that listens,
   `access.ts` decides who may connect. `docs/protocol.md` describes it.
 - `src/client`: `ViewerClient`, the bundle builder and the `artifact` CLI.
 - `src/app`: the page, on path.ux's `simple` framework.

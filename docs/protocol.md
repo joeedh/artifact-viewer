@@ -66,13 +66,33 @@ steps are kept in order. `skills/show-scene/steps.md` lists what a step may hold
 first. Phones come last. After 10 seconds it asks another page too, and after 45 it gives up. With no page open
 it answers `no-viewer` at once.
 
-**On disk**, a scene's version holds `steps.jsonl`, `assets.jsonl` and `files/<digest>/`. The first two are only
-ever added to.
+**Comments** are what the user says about a scene. They belong to its name and not to one version, are counted
+from 1, and are only ever added to. The types are in `src/shared/scene_comment.ts`. No page sends any yet; that is
+the next part of `docs/plans/2026-12-25-scene-comments.md`.
+
+- A page sends `comment { ref, id, key, comment }` → `commented { ref, number }`. The same `key` again answers the same number,
+  so a resend is harmless.
+- After the `scene-log` a page gets `comments { id, comments, delivered, read, listening }`, then `comment-added { id, comment }`
+  and `comment-state { id, delivered, read, listening }` for each change. With `once` it gets none of these.
+- An agent sends `scene-listen { ref, name, after?, wait? }` → `heard { ref, comments }`. `after` is the number of the last comment
+  it has read, and `wait` a number of seconds.
+  - With comments to give it answers at once. Otherwise it waits for the next one, or until the time runs out, and then the
+    list is empty.
+  - A second agent that waits on the same scene ends the first one's wait with `conflict`. A `wait` of 0 does not.
+- Then `scene-delivered { name, to }`, which gets no answer, says that the comments up to `to` have been printed.
+- A comment comes again, with `again: true`, until an agent's `after` says that it was read.
+- `from` is `this-computer` or `another-device`, by the local check below. It is a hint and no proof.
+- `artifact scene listen` does all of this. It takes 45 seconds without a ping for a lost connection, and then tries to connect
+  for 5 minutes.
+
+**On disk**, a scene's version holds `steps.jsonl`, `assets.jsonl` and `files/<digest>/`. The comments
+are in `comments.jsonl`, beside the versions' folders. The `.jsonl` files are only ever added to.
 
 ## Limits
 
 - A scene: 5,000 steps of at most 256 KB each, 64 MB of steps and 4 GB of files. A picture: 16 to
   4,096 pixels a side.
+- Comments: 1,000 a scene, each at most 2,000 characters, and 16 KB with its view.
 - 1 GB per push, 2,000 files, 16 MB per frame.
 - Titles and names at most 200 characters, notes at most 4,000.
 - An upload that is silent for 30 seconds is dropped, and so is one whose connection closes.
@@ -109,6 +129,9 @@ ever added to.
 
 ## Caveats
 
+- **A comment is text that an agent may act on**, and whoever can open the viewer can write one: any program on this
+  machine, and anything that has the key. Other websites and pushed HTML cannot. An agent should change the scene
+  and explain, and ask the user in the conversation before it does anything else that a comment asks for.
 - **A local proxy defeats the local check** if it rewrites Host to a loopback name and adds no
   forwarding header. Anything reaching the viewer through it is treated as local.
 - **Cookies ignore ports.** Any other server on `127.0.0.1` or on the LAN address can read the key

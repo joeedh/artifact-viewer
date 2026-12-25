@@ -12,6 +12,7 @@ import {
   type UpAxis,
   type VersionInfo,
 } from "../shared/protocol";
+import { Comments } from "./comments";
 import { exists, folders, inBatches, moveInto } from "./disk";
 import { imageSize } from "./image_size";
 import { Incoming, type Heading, type PushMeta } from "./incoming";
@@ -20,6 +21,7 @@ import { Scene } from "./scene";
 
 const RECORD = "artifact.json";
 const THUMB = "thumb.webp";
+const COMMENTS = "comments.jsonl";
 
 /** The three names that file an artifact. */
 interface Names {
@@ -49,6 +51,8 @@ export class Store {
   private readonly byToken = new Map<string, { entry: Entry; version: VersionInfo }>();
   // by their versions' tokens
   private readonly scenes = new Map<string, Scene>();
+  // by their scenes' ids, read when they are first asked for
+  private readonly comments = new Map<string, Promise<Comments>>();
   // each session keeps the folder it was first given, whatever it is called later
   private readonly sessionDirs = new Map<string, string>();
   private readonly queues = new Map<string, Promise<unknown>>();
@@ -124,6 +128,22 @@ export class Store {
   scene(id: string, version: number): Scene | undefined {
     const info = this.get(id)?.versions.find((v) => v.version === version);
     return info && this.scenes.get(info.token);
+  }
+
+  /** What the person has said about any version of a scene, or undefined when it is no scene. */
+  commentsOn(id: string): Promise<Comments> | undefined {
+    const entry = this.entries.get(id);
+    if (!entry || latest(entry.info).kind !== "scene") {
+      return undefined;
+    }
+    let comments = this.comments.get(id);
+    if (!comments) {
+      comments = Comments.open(join(entry.dir, COMMENTS));
+      this.comments.set(id, comments);
+      // a file that could not be read this time is tried again the next
+      comments.catch(() => this.comments.delete(id));
+    }
+    return comments;
   }
 
   /** Starts an empty scene, as the next version of its artifact. */

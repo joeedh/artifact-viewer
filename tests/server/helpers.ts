@@ -14,14 +14,16 @@ export async function tempDir(prefix = "artifact-viewer-") {
 export async function testServer(options: Partial<ServerOptions> = {}) {
   const temp = await tempDir();
   const server = await startServer({ root: temp.dir, webDir: temp.dir, port: 0, ...options });
-  return {
+  // a test that restarts the server puts the new one in place of `server`
+  const running = {
     server,
     root: temp.dir,
     stop: async () => {
-      await server.close();
+      await running.server.close();
       await temp.remove();
     },
   };
+  return running;
 }
 
 /** A raw socket that keeps every message, for speaking the protocol by hand. */

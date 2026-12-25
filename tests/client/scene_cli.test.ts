@@ -108,6 +108,60 @@ test("tells a scene from the command line, with the files its steps name", async
   expect(stored.count).toBe(2);
 });
 
+test("listens until the user comments, and says how to go on", async () => {
+  await scene(["new", "talked-about"]);
+  await scene(["step", "talked-about@1"], '{"title":"One"}');
+  const page = await RawClient.open(t.server.port);
+  page.say({ type: "hello", role: "viewer" });
+  const id = "demo/abcdefgh/talked-about";
+  page.say({ type: "scene-open", id, version: 1, from: 1 });
+  await page.next("comments");
+
+  const listening = scene(["listen", "talked-about@1"]);
+  expect(await page.next("comment-state", 10_000)).toMatchObject({ listening: true });
+  const view = { target: [0, 0, 0], yaw: 0, pitch: 0, distance: 1, fov: 32 };
+  page.say({
+    type: "comment",
+    ref : "c",
+    id,
+    key    : "one-comment",
+    comment: {
+      version: 1,
+      step   : 1,
+      text   : "Is this\nmeant to be?",
+      view   : { ...view, size: [800, 600], zoom: 1, pan: [0, 0] },
+    },
+  });
+  const { code, out } = await listening;
+  expect(code).toBe(0);
+  const { comments, then } = JSON.parse(out) as { comments: object[]; then: string };
+  expect(comments).toEqual([
+    {
+      number : 1,
+      version: 1,
+      step   : 1,
+      text   : "Is this\nmeant to be?",
+      from   : "this-computer",
+      time   : expect.any(Number) as number,
+    },
+  ]);
+  expect(then).toBe("artifact scene listen talked-about --project Demo --after 1");
+  // the list was printed, and only the next command says that it was read
+  expect(await page.next("comment-state")).toMatchObject({ listening: false, delivered: 0 });
+  expect(await page.next("comment-state")).toMatchObject({ delivered: 1, read: 0 });
+
+  const again = JSON.parse((await scene(["listen", "talked-about", "--wait", "0"])).out);
+  expect(again).toMatchObject({ comments: [{ number: 1, again: true }] });
+  const none = await scene(["listen", "talked-about", "--after", "1", "--wait", "0"]);
+  expect([none.code, JSON.parse(none.out)]).toEqual([
+    0,
+    { comments: [], then: `artifact scene listen talked-about --project Demo --wait 0 --after 1` },
+  ]);
+  expect((await scene(["listen", "talked-about", "--after", "x"])).err).toContain("--after is");
+  expect((await scene(["listen", "nothing"])).err).toContain("There is no scene");
+  page.close();
+});
+
 test("a mistake in any step sends none of them", async () => {
   const { id } = JSON.parse((await scene(["new", "checked", "--json"])).out) as { id: string };
   const good = JSON.stringify({ title: "Fine" });
@@ -159,7 +213,9 @@ test("an older viewer, or one that never answers, does not leave the client wait
   await new Promise((done) => old.once("listening", done));
   const { port } = old.address() as { port: number };
   const client = await ViewerClient.connect(`ws://127.0.0.1:${port}/ws`, {}, 200);
-  await expect(client.newScene({ name: "x" })).rejects.toThrow("no type this server knows");
+  await expect(client.newScene({ name: "x" })).rejects.toThrow(
+    /no type this server knows.*Restart it/
+  );
   answers = false;
   await expect(client.newScene({ name: "x" })).rejects.toThrow("did not answer");
   client.close();

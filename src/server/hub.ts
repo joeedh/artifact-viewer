@@ -8,10 +8,13 @@ import {
   type ArtifactInfo,
   type AskMessage,
   type ClientMessage,
+  type CommentMessage,
   type HelloMessage,
   type PushMessage,
   type Reach,
   type SceneAssetMessage,
+  type SceneDeliveredMessage,
+  type SceneListenMessage,
   type SceneNewMessage,
   type SceneOpenMessage,
   type SceneStepMessage,
@@ -20,6 +23,7 @@ import {
 } from "../shared/protocol";
 import type { SceneStep } from "../shared/scene";
 import { Asks, readQuestion, type Page, type Patience } from "./asks";
+import type { Comments } from "./comments";
 import type { Incoming, Upload } from "./incoming";
 import { readFiles, readHeading, readPush, readUp } from "./push_request";
 import { Refused } from "./refused";
@@ -58,8 +62,9 @@ export class Hub {
     this.pings.unref();
   }
 
-  add(socket: WebSocket) {
-    const connection = new Connection(this, socket);
+  /** Takes a new socket. `local` says whether it comes from this machine. */
+  add(socket: WebSocket, local: boolean) {
+    const connection = new Connection(this, socket, local);
     this.connections.add(connection);
     socket.on("close", () => {
       this.connections.delete(connection);
@@ -102,6 +107,26 @@ export class Hub {
     }
   }
 
+  /** The comments on a scene. Whatever changes in them is sent to the pages that have it open. */
+  async commentsOn(id: string): Promise<Comments> {
+    const comments = await this.options.store.commentsOn(id);
+    if (!comments) {
+      throw new Refused("not-found", `There is no scene ${id}.`);
+    }
+    const send = (message: ServerMessage) => {
+      for (const connection of this.connections) {
+        if (connection.watching?.id === id) {
+          connection.send(message);
+        }
+      }
+    };
+    comments.watcher ??= {
+      added  : (comment) => send({ type: "comment-added", id, comment }),
+      changed: (state) => send({ type: "comment-state", id, ...state }),
+    };
+    return comments;
+  }
+
   async close() {
     clearInterval(this.pings);
     this.news.forEach((timer) => clearTimeout(timer));
@@ -137,10 +162,12 @@ class Connection implements Page {
   private alive = true;
   // messages are handled one at a time, in order, though each waits on the disk
   private queue: Promise<void> = Promise.resolve();
+  private readonly gone = new AbortController();
 
   constructor(
     private readonly hub: Hub,
-    private readonly socket: WebSocket
+    private readonly socket: WebSocket,
+    private readonly local: boolean
   ) {
     socket.on("message", (data, isBinary) => {
       // the socket is not read while this message waits, so a fast sender cannot fill memory
@@ -153,6 +180,7 @@ class Connection implements Page {
     socket.on("pong", () => (this.alive = true));
     socket.on("error", () => socket.terminate());
     socket.on("close", () => {
+      this.gone.abort();
       this.queue = this.queue.then(() => this.dropUpload());
     });
   }
@@ -243,6 +271,15 @@ class Connection implements Page {
       case "scene-open":
         await this.answer(undefined, () => this.openScene(message));
         break;
+      case "comment":
+        await this.answer(ref, () => this.comment(message, ref));
+        break;
+      case "scene-listen":
+        await this.answer(ref, async () => this.listen(message, ref));
+        break;
+      case "scene-delivered":
+        await this.answer(undefined, () => this.delivered(message));
+        break;
       default: {
         const text = "That message has no type this server knows.";
         await this.fail(new Refused("bad-message", text), ref);
@@ -318,6 +355,7 @@ class Connection implements Page {
     }
     const { version } = message;
     const { id, scene } = this.findScene(String(message.id), version);
+    const comments = message.once ? undefined : await this.commentsToShow(id);
     let from = Number.isSafeInteger(message.from) ? Math.max(1, message.from) : 1;
     do {
       const steps = await scene.read(from);
@@ -329,6 +367,44 @@ class Connection implements Page {
     if (!message.once) {
       this.watching = { id, version };
     }
+    if (comments) {
+      this.send({ type: "comments", id, comments: [...comments.all], ...comments.state });
+    }
+  }
+
+  // a scene can be seen though its comments cannot be read
+  private commentsToShow(id: string): Promise<Comments | undefined> {
+    return this.hub.commentsOn(id).catch((error: unknown) => {
+      console.error(`The comments on ${id} cannot be read:`, error);
+      return undefined;
+    });
+  }
+
+  private async comment({ id, key, comment }: CommentMessage, ref: string) {
+    if (!this.isViewer) {
+      throw new Refused("not-allowed", "Only a viewer comments on a scene.");
+    }
+    const comments = await this.hub.commentsOn(String(id));
+    const from = this.local ? "this-computer" : "another-device";
+    const stepsOf = (version: number) => this.store.scene(id, version)?.count;
+    this.send({ type: "commented", ref, number: await comments.add(key, comment, from, stepsOf) });
+  }
+
+  // answers later, for the reason that `ask` does
+  private listen(message: SceneListenMessage, ref: string) {
+    const id = idOf(readHeading(message, this.hello));
+    this.hub
+      .commentsOn(id)
+      .then((comments) => comments.listen(message.after, message.wait, this.gone.signal))
+      .then(
+        (comments) => this.send({ type: "heard", ref, comments }),
+        (error: unknown) => this.refuse(error, ref)
+      );
+  }
+
+  private async delivered(message: SceneDeliveredMessage) {
+    const comments = await this.hub.commentsOn(idOf(readHeading(message, this.hello)));
+    await comments.markDelivered(message.to);
   }
 
   // answers later, and not in this message's turn. The socket is not read during a turn, so its

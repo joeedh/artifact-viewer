@@ -3,7 +3,7 @@ import { networkInterfaces } from "node:os";
 import { WebSocketServer } from "ws";
 
 import { DEFAULT_PORT, MAX_FRAME } from "../shared/protocol";
-import { loadKey, mayEnter, ownOrigin } from "./access";
+import { isLocal, loadKey, mayEnter, ownOrigin } from "./access";
 import { makeHttpHandler } from "./http";
 import type { Patience } from "./asks";
 import { Hub } from "./hub";
@@ -116,7 +116,7 @@ export async function startServer(options: ServerOptions): Promise<ViewerServer>
       } else if (!ownOrigin(req) || !mayEnter(req, url, key)) {
         refuse("403 Forbidden");
       } else {
-        sockets.handleUpgrade(req, socket, head, (ws) => hub.add(ws));
+        sockets.handleUpgrade(req, socket, head, (ws) => hub.add(ws, isLocal(req)));
       }
     });
 

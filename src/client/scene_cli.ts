@@ -7,6 +7,7 @@ import { BadStep, checkStep } from "../shared/scene_check";
 import { makeBundle, type Bundle } from "./bundle";
 import type { SceneRef } from "./client";
 import { connect, readUp, UserError, WHERE } from "./find_viewer";
+import { listen, nextCommand } from "./listen";
 
 export const SCENE_HELP = `Show something in 3D, one step at a time.
 
@@ -17,6 +18,8 @@ export const SCENE_HELP = `Show something in 3D, one step at a time.
                                         what the scene asks for and cannot have
   artifact scene inspect <name>@<version>
                                         print the models' parts, materials, sizes and addresses
+  artifact scene listen <name>          wait until the user comments on any version of the scene,
+                                        print what they said, and end
 
 Options for new:
   --title <text>     the heading shown in the viewer
@@ -33,6 +36,15 @@ Options for shot:
 
 Options for shot and inspect:
   --step <number>    the step to look at; default the newest
+
+Options for listen:
+  --after <number>   the last comment you have read; it waits for the ones after it
+  --wait <seconds>   how long to wait; default no limit, and 0 only looks. When the time runs out
+                     the list is empty
+
+Listen prints JSON: "comments", and in "then" the command to run once you have read them. A comment
+comes again, marked "again", until that command says it was read. Run it in the background. If the
+viewer restarts it goes on, and it gives up after 5 minutes without one.
 
 All take --project, --session, --url and --key, as push does. New and step also take --json, and
 shot and inspect always print JSON. Those two need a page of the viewer to be open somewhere,
@@ -238,6 +250,47 @@ async function inspect(args: string[]) {
   }
 }
 
+async function listenToUser(args: string[]) {
+  const { values, positionals } = parseArgs({
+    args,
+    allowPositionals: true,
+    options         : { ...WHERE, after: { type: "string" }, wait: { type: "string" } },
+  });
+  if (positionals.length !== 1) {
+    throw new UserError("Name one scene, such as gear-fix.");
+  }
+  const { after, wait, ...where } = values;
+  if (after !== undefined && !/^\d+$/.test(after)) {
+    throw new UserError("--after is the number of a comment, or 0.");
+  }
+  if (wait !== undefined && !/^\d+(\.\d+)?$/.test(wait)) {
+    throw new UserError("--wait is a number of seconds.");
+  }
+  // it hears about every version, but the other commands want one, so an agent may well give one
+  const name = positionals[0].replace(/@[1-9]\d*$/, "");
+  const { comments, client } = await listen(() => connect(where), {
+    name,
+    ...(after === undefined ? {} : { after: Number(after) }),
+    ...(wait === undefined ? {} : { wait: Number(wait) }),
+  });
+  try {
+    const last = comments.at(-1)?.number;
+    const read = last ?? (after === undefined ? undefined : Number(after));
+    const then = nextCommand(name, read, { ...where, wait });
+    // only what has left this process can be called delivered
+    await new Promise<void>((done, failed) =>
+      process.stdout.write(`${JSON.stringify({ comments, then })}\n`, (error) =>
+        error ? failed(error) : done()
+      )
+    );
+    if (last !== undefined) {
+      await client.delivered(name, last);
+    }
+  } finally {
+    client.close();
+  }
+}
+
 export async function sceneCommand([command, ...rest]: string[]) {
   if (command === "new") {
     await newScene(rest);
@@ -247,6 +300,8 @@ export async function sceneCommand([command, ...rest]: string[]) {
     await takeShot(rest);
   } else if (command === "inspect") {
     await inspect(rest);
+  } else if (command === "listen") {
+    await listenToUser(rest);
   } else {
     console.log(SCENE_HELP);
     process.exitCode = command === undefined || /^(help|-h|--help)$/.test(command) ? 0 : 1;

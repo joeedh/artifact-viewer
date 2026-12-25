@@ -1,10 +1,10 @@
 import type { SceneStep } from "./scene";
 
-/** A step that breaks a rule, with the place and the rule in words. */
+/** A step or a comment that breaks a rule, with the place and the rule in words. */
 export class BadStep extends Error {}
 
 /** Throws `BadStep` when `value`, found at `at`, breaks a rule. */
-type Check = (value: unknown, at: string) => void;
+export type Check = (value: unknown, at: string) => void;
 
 function refuse(at: string, must: string): never {
   throw new BadStep(`${at} ${must}.`);
@@ -19,7 +19,7 @@ function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function number(least = -Infinity, most = Infinity): Check {
+export function number(least = -Infinity, most = Infinity): Check {
   const range =
     least === -Infinity
       ? ""
@@ -34,13 +34,21 @@ function number(least = -Infinity, most = Infinity): Check {
   };
 }
 
+/** The number of a thing in a list, from 0. */
+export const index: Check = (value, at) => {
+  number(0)(value, at);
+  if (!Number.isSafeInteger(value)) {
+    refuse(at, "must be a whole number");
+  }
+};
+
 const flag: Check = (value, at) => {
   if (typeof value !== "boolean") {
     refuse(at, "must be true or false");
   }
 };
 
-function text(most: number): Check {
+export function text(most: number): Check {
   return (value, at) => {
     if (typeof value !== "string" || value.trim() === "" || value.length > most) {
       refuse(at, `must be text of 1 to ${most} characters`);
@@ -64,7 +72,7 @@ function oneOf(...values: unknown[]): Check {
   };
 }
 
-function list(of: Check, least: number, most = least): Check {
+export function list(of: Check, least: number, most = least): Check {
   const count = least === most ? `${least}` : `${least} to ${most}`;
   return (value, at) => {
     if (!Array.isArray(value) || value.length < least || value.length > most) {
@@ -98,7 +106,7 @@ function patch(fields: Record<string, Check>): Check {
 }
 
 /** An object that replaces the one before it, so it must be complete, and holds no null. */
-function whole(needed: Record<string, Check>, optional: Record<string, Check> = {}): Check {
+export function whole(needed: Record<string, Check>, optional: Record<string, Check> = {}): Check {
   const fields = { ...needed, ...optional };
   const names = Object.keys(fields);
   return (value, at) => {
@@ -136,12 +144,12 @@ function has(value: unknown, key: string): boolean {
   return isObject(value) && Object.hasOwn(value, key);
 }
 
-const vec3 = list(number(), 3);
+export const vec3 = list(number(), 3);
 const color = matching(/^#([0-9a-f]{3}|[0-9a-f]{6})$/i, 'must be a color such as "#dd3333"');
 const assetName = matching(/^[0-9a-f]{32}\/./, "must be the name the viewer gave an uploaded file");
 const asset = whole({ asset: assetName });
 const up = oneOf("y", "z");
-const shortName = matching(/^[^\x00-\x1f]{1,64}$/, "must have 1 to 64 characters");
+export const shortName = matching(/^[^\x00-\x1f]{1,64}$/, "must have 1 to 64 characters");
 
 const modelId: Check = (value, at) => {
   matching(/^[a-z0-9_-]{1,64}$/, "must have 1 to 64 characters from a-z, 0-9, _ and -")(value, at);
@@ -155,7 +163,7 @@ const modelId: Check = (value, at) => {
 const NAME = "(?:[^/#:%\\x00-\\x1f]|%2F|%23|%3A|%25)";
 const ADDRESS = `[a-z0-9_-]{1,64}(?:/(?:${NAME}+(?:#[1-9]\\d*)?|#[1-9]\\d*))?`;
 const ESCAPES = "In a name, write / as %2F, # as %23, : as %3A and % as %25";
-const address = matching(
+export const address = matching(
   new RegExp(`^(?=.{1,500}$)${ADDRESS}(?::\\d+)?$`),
   `must be a model, such as "gears", or a part of one, such as "gears/housing". ${ESCAPES}`
 );
@@ -286,13 +294,7 @@ const anchor: Check = (value, at) => {
   if (!has(value, "node")) {
     whole({ point: vec3 })(value, at);
   } else if (has(value, "vertex")) {
-    const vertex: Check = (inner, place) => {
-      number(0)(inner, place);
-      if (!Number.isSafeInteger(inner)) {
-        refuse(place, "must be a whole number");
-      }
-    };
-    whole({ node: address, vertex })(value, at);
+    whole({ node: address, vertex: index })(value, at);
   } else {
     whole({ node: address }, { point: vec3 })(value, at);
   }

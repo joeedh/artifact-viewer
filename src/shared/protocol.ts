@@ -1,5 +1,6 @@
 import type { Kind } from "./kinds";
 import type { SceneStep } from "./scene";
+import type { HeardComment, NewComment, SceneComment } from "./scene_comment";
 import type { SceneReport, ShotReport } from "./scene_report";
 
 /** Raised when a message changes in a way an older peer would misread. */
@@ -207,6 +208,32 @@ export interface AnswerMessage {
   error?: string;
 }
 
+/** Something the person says about a scene, from a page. */
+export interface CommentMessage {
+  type: "comment";
+  ref: string;
+  id: string;
+  /** A random name for it, which makes sending it again harmless. */
+  key: string;
+  comment: NewComment;
+}
+
+/** Waits for what the person says about any version of a scene. */
+export interface SceneListenMessage extends SceneNames {
+  type: "scene-listen";
+  ref: string;
+  /** The number of the last comment the agent has read. */
+  after?: number;
+  /** How long to wait for a comment, in seconds. Without it there is no limit. */
+  wait?: number;
+}
+
+/** Says that the comments up to number `to` have reached the agent. */
+export interface SceneDeliveredMessage extends SceneNames {
+  type: "scene-delivered";
+  to: number;
+}
+
 export type ClientMessage =
   | HelloMessage
   | PushMessage
@@ -217,7 +244,10 @@ export type ClientMessage =
   | SceneOpenMessage
   | AskMessage
   | AnswerMessage
-  | VisibleMessage;
+  | VisibleMessage
+  | CommentMessage
+  | SceneListenMessage
+  | SceneDeliveredMessage;
 
 export type ErrorCode =
   | "bad-message"
@@ -237,6 +267,16 @@ export interface Reach {
   lan: boolean;
   /** The address over Tailscale, with the access key, when `lan` and Tailscale has an address. */
   tailscale?: string;
+}
+
+/** What has become of a scene's comments. */
+export interface CommentState {
+  /** The number of the last comment that has reached the agent, or 0. */
+  delivered: number;
+  /** The number of the last one the agent says it has read, or 0. */
+  read: number;
+  /** Whether an agent is waiting for the next one. */
+  listening: boolean;
 }
 
 export type ServerMessage =
@@ -262,6 +302,13 @@ export type ServerMessage =
   | AskPageMessage
   /** The answer to an `ask`. A picture's `bytes` follow it as binary messages. */
   | { type: "answer"; ref: string; report: ShotReport | SceneReport; bytes: number }
+  /** Every comment on the scene a page has open, over all its versions. */
+  | ({ type: "comments"; id: string; comments: SceneComment[] } & CommentState)
+  | { type: "comment-added"; id: string; comment: SceneComment }
+  | ({ type: "comment-state"; id: string } & CommentState)
+  | { type: "commented"; ref: string; number: number }
+  /** The answer to a `scene-listen`. It is empty when the time ran out. */
+  | { type: "heard"; ref: string; comments: HeardComment[] }
   | { type: "error"; ref?: string; code: ErrorCode; message: string };
 
 /** The address of a file in a version, relative to the server. */

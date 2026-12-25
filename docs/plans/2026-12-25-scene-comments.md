@@ -1,6 +1,6 @@
 # Comments on 3D scenes
 
-Status: **pressure-tested and revised 2026-12-25, not built.** This is stage 6 of `2026-12-24-scene-protocol.md`. The
+Status: **pressure-tested and revised 2026-12-25. The first of its three parts is built.** This is stage 6 of `2026-12-24-scene-protocol.md`. The
 test's results are at the end.
 
 ## What it is
@@ -103,7 +103,8 @@ needs a restart.
   - `after: n` also says that the agent has read up to n. Without it, the server goes by the highest number it was ever told.
   - An `after` higher than the last comment is refused.
   - A new `scene-listen` for the same scene ends the one before with `conflict`, so a command that was left running
-    cannot take comments from the one in use.
+    cannot take comments from the one in use. One with a `wait` of 0 ends nothing, so an agent can look without
+    stopping the command it has in the background.
   - The hub answers outside its queue, as it does `ask`, so that pings go on.
 - Then `scene-delivered { name, to }`, once the comments have been printed.
 - `ask` gains `comment`, for a shot of a comment's step through its view, with its place marked.
@@ -161,7 +162,7 @@ artifact scene shot gear-fix@1 --comment 3 -o what-they-saw.png
 
 ## Order
 
-1. The store, the messages and `listen`, with the CLI's help and `docs/protocol.md`. Tests use a bare socket.
+1. **Built.** The store, the messages and `listen`, with the CLI's help and `docs/protocol.md`. Tests use a bare socket.
 2. Picking, the 4 pixel rule, the form and sending.
 3. Marks on the stage, the list in Details, `shot --comment`, the skill and `docs/design.md`.
 
