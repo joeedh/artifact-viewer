@@ -8,6 +8,15 @@ import { startServer, type ViewerServer } from "../server/server";
 // the desktop app: the server in this process, and a window on the page it serves. The page has
 // no more power than in a browser, but for the one thing preload.ts gives it
 
+/** Where `--cdp` listens: not the usual 9222, and clear of the ports the server tries. */
+const CDP_PORT = 17787;
+const cdp = process.argv.includes("--cdp");
+if (cdp) {
+  // Chromium listens on loopback alone, with or without --lan: the port gives full control of the
+  // window to anyone who can reach it. It reads the switch once, before the app is ready
+  app.commandLine.appendSwitch("remote-debugging-port", String(CDP_PORT));
+}
+
 let server: ViewerServer | undefined;
 let window: BrowserWindow | undefined;
 
@@ -91,6 +100,9 @@ ipcMain.handle("show-in-folder", async (event, id: unknown, version: unknown) =>
 });
 
 if (!app.requestSingleInstanceLock()) {
+  if (cdp) {
+    console.error("The viewer is already open. Close it first: --cdp only works as it starts.");
+  }
   app.quit();
 } else {
   let url = "";

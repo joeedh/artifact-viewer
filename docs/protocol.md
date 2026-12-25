@@ -62,6 +62,9 @@ plan (`docs/plans/2026-12-20-artifact-viewer.md`) gives the reasons.
   sends no cookie.
 - The server listens on loopback only. `--lan` (with `pnpm serve` or the Electron app) listens on
   every interface and prints each address with its key, which is how a phone connects.
+- `pnpm start --cdp` opens the Chrome DevTools Protocol on `127.0.0.1:17787`, for a debugger or
+  Playwright's `connectOverCDP`. It asks for no key and gives full control of the window, so it stays
+  on loopback with `--lan` too. It is off without the flag.
 
 ## Caveats
 
