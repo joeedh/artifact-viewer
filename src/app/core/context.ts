@@ -73,6 +73,8 @@ function viewStruct(api: DataAPI) {
   st.int("artifact", "artifact", "Open artifact").readOnly().noUndo();
   st.int("version", "version", "Open version").readOnly().noUndo();
   st.float("zoom", "zoom", "Zoom").readOnly().noUndo();
+  st.int("step", "step", "Step").readOnly().noUndo();
+  st.int("steps", "steps", "Steps").readOnly().noUndo();
   for (const [path, name] of [
     ["hasNewer", "Has a newer artifact"],
     ["hasOlder", "Has an older artifact"],
@@ -83,6 +85,12 @@ function viewStruct(api: DataAPI) {
     ["zoomable", "Can zoom"],
     ["turnable", "Can turn"],
     ["hasActualSize", "Has an actual size"],
+    ["hasSteps", "Has steps"],
+    ["hasStepBefore", "Has a step before"],
+    ["hasStepAfter", "Has a step after"],
+    ["playing", "Playing"],
+    ["live", "Live"],
+    ["cameraFree", "Camera moved by hand"],
   ]) {
     st.bool(path, path, name).readOnly().noUndo();
   }

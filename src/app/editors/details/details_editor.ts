@@ -155,12 +155,17 @@ function fileList(version: VersionInfo) {
     return [];
   }
   const list = el("ul");
+  // a scene keeps each upload in a folder named by its digest, which says nothing to a person
+  const hidden = version.kind === "scene" ? "0123456789abcdef0123456789abcdef/".length : 0;
   for (const file of version.files.slice(0, FILES_SHOWN)) {
     const link = el("a");
     link.href = fileUrl(version, file.path);
     link.target = "_blank";
     link.rel = "noopener";
-    link.append(el("span", "path", file.path), el("span", "dim", fileSize(file.size)));
+    link.append(
+      el("span", "path", file.path.slice(hidden)),
+      el("span", "dim", fileSize(file.size))
+    );
     const item = el("li");
     item.append(link);
     list.append(item);

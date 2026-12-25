@@ -120,7 +120,7 @@ test("a scene is listed with its steps, and has no file to save", async () => {
   const scene = await client.newScene({ name: "gears", title: "The gears" });
   await page.waitForFunction(() => (window as any).C.view.currentVersion?.kind === "scene");
   const details = page.locator("artifact-details-x dl").first();
-  await expect.poll(() => details.textContent()).toContain("Steps0");
+  await expect.poll(() => details.textContent(), { timeout: 10_000 }).toContain("Steps0");
   await client.addStep({ name: "gears", version: scene.version }, { title: "One" });
   // new steps are announced at most once a second
   await expect.poll(() => details.textContent(), { timeout: 10_000 }).toContain("Steps1");

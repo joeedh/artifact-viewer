@@ -1,13 +1,8 @@
 import * as THREE from "three";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
-import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
-import { MTLLoader } from "three/addons/loaders/MTLLoader.js";
-import { OBJLoader } from "three/addons/loaders/OBJLoader.js";
-import { PLYLoader } from "three/addons/loaders/PLYLoader.js";
-import { STLLoader } from "three/addons/loaders/STLLoader.js";
 
-import { extensionOf } from "../../shared/kinds";
-import { fileUrl, type VersionInfo } from "../../shared/protocol";
+import type { VersionInfo } from "../../shared/protocol";
+import { disposeAll, loadModelFile, usualUp } from "./model_load";
 
 const FIELD_OF_VIEW = 32;
 const FIRST_TURN = [0.6, 0.35] as const;
@@ -58,8 +53,8 @@ export class ModelScene {
     this.triangles = Math.round(triangles);
     this.points = points;
 
-    const key = new THREE.DirectionalLight(0xffffff, 1.6);
-    key.position.set(2, 3, 2.5);
+    const key = new THREE.DirectionalLight(0xffffff, KEY_LIGHT.strength);
+    key.position.set(...KEY_LIGHT.direction);
     this.scene.add(key);
 
     if (clips.length > 0) {
@@ -69,8 +64,8 @@ export class ModelScene {
   }
 
   static async load(version: VersionInfo): Promise<ModelScene> {
-    const { root, clips } = await loadRoot(version);
-    const zUp = (version.up ?? (extensionOf(version.entry) === "stl" ? "z" : "y")) === "z";
+    const { root, clips } = await loadModelFile(version, version.entry);
+    const zUp = (version.up ?? usualUp(version.entry)) === "z";
     return new ModelScene(root, clips, zUp);
   }
 
@@ -110,29 +105,22 @@ export class ModelScene {
   }
 
   dispose() {
-    this.scene.traverse((object) => {
-      const { geometry, material } = object as THREE.Mesh;
-      geometry?.dispose();
-      for (const one of [material].flat().filter(Boolean)) {
-        for (const value of Object.values(one)) {
-          if (value instanceof THREE.Texture) {
-            value.dispose();
-          }
-        }
-        one.dispose();
-      }
-    });
+    disposeAll(this.scene);
     this.scene.environment?.dispose();
   }
 }
 
+/** How strong the light from all round is, and the key light, unless a scene says otherwise. */
+export const ROOM_LIGHT = 0.7;
+export const KEY_LIGHT = { direction: [2, 3, 2.5], strength: 1.6 } as const;
+
 /** A renderer that draws on nothing, so the stage's backdrop shows round the model. */
-export function makeRenderer(scene: ModelScene): THREE.WebGLRenderer {
+export function makeRenderer(scene: THREE.Scene): THREE.WebGLRenderer {
   const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
   renderer.toneMapping = THREE.NeutralToneMapping;
   const generator = new THREE.PMREMGenerator(renderer);
-  scene.scene.environment = generator.fromScene(new RoomEnvironment(), 0.04).texture;
-  scene.scene.environmentIntensity = 0.7;
+  scene.environment = generator.fromScene(new RoomEnvironment(), 0.04).texture;
+  scene.environmentIntensity = ROOM_LIGHT;
   generator.dispose();
   return renderer;
 }
@@ -141,71 +129,4 @@ export function dropRenderer(renderer: THREE.WebGLRenderer) {
   renderer.dispose();
   // a browser allows a page only a few contexts, and frees an unused one late
   renderer.forceContextLoss();
-}
-
-type Loaded = { root: THREE.Object3D; clips: THREE.AnimationClip[] };
-
-async function loadRoot(version: VersionInfo): Promise<Loaded> {
-  const url = fileUrl(version);
-  switch (extensionOf(version.entry)) {
-    case "glb":
-    case "gltf": {
-      const gltf = await new GLTFLoader().loadAsync(url);
-      return { root: gltf.scene, clips: gltf.animations };
-    }
-    case "obj": {
-      const loader = new OBJLoader();
-      const library = version.files.find((file) => extensionOf(file.path) === "mtl");
-      if (library) {
-        const materials = await new MTLLoader().loadAsync(fileUrl(version, library.path));
-        materials.preload();
-        loader.setMaterials(materials);
-      }
-      const root = await loader.loadAsync(url);
-      if (!library) {
-        root.traverse((object) => {
-          if (object instanceof THREE.Mesh) {
-            object.material = plainMaterial(object.geometry as THREE.BufferGeometry);
-          }
-        });
-      }
-      return { root, clips: [] };
-    }
-    case "stl":
-      return { root: solid(await new STLLoader().loadAsync(url)), clips: [] };
-    case "ply": {
-      const geometry = await new PLYLoader().loadAsync(url);
-      if (geometry.index) {
-        return { root: solid(geometry), clips: [] };
-      }
-      const colored = geometry.hasAttribute("color");
-      const material = new THREE.PointsMaterial({
-        size           : 2,
-        sizeAttenuation: false,
-        vertexColors   : colored,
-        color          : colored ? 0xffffff : 0x2a3a40,
-      });
-      return { root: new THREE.Points(geometry, material), clips: [] };
-    }
-    default:
-      throw new Error("The viewer cannot draw this type of model.");
-  }
-}
-
-function plainMaterial(geometry: THREE.BufferGeometry) {
-  const colored = geometry.hasAttribute("color");
-  return new THREE.MeshStandardMaterial({
-    color       : colored ? 0xffffff : 0xb4bcc0,
-    vertexColors: colored,
-    roughness   : 0.55,
-    metalness   : 0,
-    side        : THREE.DoubleSide,
-  });
-}
-
-function solid(geometry: THREE.BufferGeometry) {
-  if (!geometry.hasAttribute("normal")) {
-    geometry.computeVertexNormals();
-  }
-  return new THREE.Mesh(geometry, plainMaterial(geometry));
 }

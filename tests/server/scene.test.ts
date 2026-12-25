@@ -1,9 +1,9 @@
-import { appendFile, readFile } from "node:fs/promises";
-import { join } from "node:path";
+import { appendFile, readdir, readFile } from "node:fs/promises";
+import { dirname, join } from "node:path";
 import { afterEach, beforeEach, expect, test } from "vitest";
 
 import { Store } from "../../src/server/store";
-import { fileUrl, latest } from "../../src/shared/protocol";
+import { fileUrl, latest, thumbUrl } from "../../src/shared/protocol";
 import { MAX_STEPS } from "../../src/shared/scene";
 import { RawClient, testServer } from "./helpers";
 
@@ -242,4 +242,44 @@ test("only a viewer opens a scene, and an unknown message is refused by its ref"
   expect((await a.next("error")).code).toBe("not-allowed");
   a.say({ type: "from-the-future", ref: "f" });
   expect(await a.next("error")).toMatchObject({ ref: "f", code: "bad-message" });
+});
+
+test("a scene keeps the picture of its latest step, and has it after a restart", async () => {
+  const a = await agent();
+  await newScene(a);
+  for (const title of ["One", "Two", "Three"]) {
+    await step(a, { title });
+  }
+  const v = await viewer();
+  const picture = (n: number) =>
+    Buffer.concat([Buffer.from("RIFF0000WEBP"), Buffer.from([n])]).toString("base64");
+  const offer = (n: number) =>
+    v.say({ type: "thumb", id: ID, version: 1, step: n, data: picture(n) });
+  const kept = async (step: number) => {
+    for (;;) {
+      const { artifact } = await v.next("artifact");
+      if (latest(artifact).thumbStep === step) {
+        return latest(artifact);
+      }
+    }
+  };
+  offer(2);
+  const second = await kept(2);
+  expect(second.thumb).toBe(true);
+  // an earlier step, the same one, and one that is not there are all left out
+  offer(1);
+  offer(2);
+  offer(9);
+  offer(3);
+  const third = await kept(3);
+  expect(thumbUrl(third)).not.toBe(thumbUrl(second));
+  const got = await fetch(t.server.url.replace(/\/$/, "") + thumbUrl(third));
+  expect([...new Uint8Array(await got.arrayBuffer())].at(-1)).toBe(3);
+
+  const again = new Store(t.root);
+  await again.load();
+  const found = again.list().find((artifact) => artifact.id === ID)!;
+  expect(latest(found)).toMatchObject({ thumb: true, thumbStep: 3 });
+  const names = await readdir(dirname(again.resolveThumb(latest(found).token)!));
+  expect(names.filter((name) => name.startsWith("thumb"))).toEqual(["thumb-3.webp"]);
 });

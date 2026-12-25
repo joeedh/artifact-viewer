@@ -56,6 +56,9 @@ beforeAll(async () => {
     (await readFile(join(work.dir, "wide.svg"), "utf8")).replace("#3d7d8c", "#8c3d6a")
   );
   await again.push(await makeBundle(join(work.dir, "wide.svg")), { name: "wide.svg" });
+  const { version } = await again.newScene({ name: "told", title: "Told in steps" });
+  await again.addStep({ name: "told", version }, { title: "One" });
+  await again.addStep({ name: "told", version }, { title: "Two" });
   again.close();
   page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
   const errors: string[] = [];

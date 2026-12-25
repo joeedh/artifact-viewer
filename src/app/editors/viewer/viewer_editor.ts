@@ -21,10 +21,12 @@ import {
 } from "../../stage/documents";
 import { ImageBody } from "../../stage/image_body";
 import { ModelBody } from "../../stage/model_body";
+import { SceneBody } from "../../scene/scene_body";
 import type { StageBody, StageView } from "../../stage/stage_view";
 import "../../stage/stage_view";
 import { PART_FLAGS } from "../library/library_editor";
 import { applyThemeVariables, bar, BASE_CSS, el, fillWithColumn } from "../parts";
+import { SceneBar } from "./scene_bar";
 
 const CSS = `
 ${BASE_CSS}
@@ -61,6 +63,7 @@ viewer.ViewerEditor {
   private readonly factText = el("span");
   private readonly refusalText = el("span", "refusal");
   private stage: StageView<CTX> | undefined;
+  private sceneBar: SceneBar | undefined;
   private document: DocumentView | undefined;
   private shownToken = "";
   private shownTitle = "";
@@ -109,6 +112,8 @@ viewer.ViewerEditor {
     this.stage.hidden = true;
     this.stage.onview = () => this.reportStage();
     this.well.append(this.stage);
+
+    this.sceneBar = new SceneBar(container, this.ctx);
 
     const status = el("div", "status");
     status.setAttribute("role", "status");
@@ -160,12 +165,14 @@ viewer.ViewerEditor {
     this.document?.element.remove();
     this.document?.dispose?.();
     this.document = undefined;
+    viewerCtx(this.ctx).state.closeFeed();
+    this.sceneBar?.show(undefined);
     if (!version) {
       this.stage?.show(undefined);
       setText(this.factText, "");
       return;
     }
-    const onStage = version.kind === "image" || version.kind === "model";
+    const onStage = ["image", "model", "scene"].includes(version.kind);
     if (!onStage) {
       this.stage?.show(undefined);
     }
@@ -178,7 +185,6 @@ viewer.ViewerEditor {
       }
       if (onStage) {
         this.stage?.show(made as StageBody);
-        setText(this.factText, (made as StageBody).describe());
       } else {
         this.showDocument(made as DocumentView);
       }
@@ -208,16 +214,23 @@ viewer.ViewerEditor {
       case "audio":
         return showMedia(version);
       case "scene":
-        return showNotice(
-          version.title,
-          "The steps are kept, but the viewer cannot play them yet."
-        );
+        return this.playScene(version);
       default:
         return showNotice(
           version.entry,
           "The viewer has no way to show this type of file. Download it to open it in another program."
         );
     }
+  }
+
+  private playScene(version: VersionInfo): Promise<SceneBody> {
+    const { state, view } = viewerCtx(this.ctx);
+    const { id } = view.current!;
+    return Promise.resolve(
+      new SceneBody(version, state.openFeed(id, version.version), (step, canvas) =>
+        state.thumbnails.offer(id, version.version, step, canvas)
+      )
+    );
   }
 
   private showDocument(made: DocumentView) {
@@ -232,13 +245,21 @@ viewer.ViewerEditor {
     if (!body) {
       return;
     }
+    const { scene } = body;
     const before = view.stage;
     view.stage = {
       zoomable     : true,
       turnable     : body.turnBy !== undefined,
       hasActualSize: body.size !== undefined,
       zoom         : this.stage!.zoom,
+      step         : scene?.step ?? 0,
+      steps        : scene?.steps ?? 0,
+      playing      : scene?.playing ?? false,
+      live         : scene?.live ?? false,
+      cameraFree   : scene?.cameraFree ?? false,
     };
+    this.sceneBar?.show(scene);
+    setText(this.factText, body.describe());
     const changed = Object.entries(view.stage).some(
       ([name, value]) => before[name as keyof typeof before] !== value
     );

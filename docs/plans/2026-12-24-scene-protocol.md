@@ -1,6 +1,6 @@
 # 3D scenes an agent can narrate
 
-Status: **stage 1 is built, 2026-12-24; stages 2 to 6 are not.** The pressure test's results are at the end, and
+Status: **stages 1 and 2 are built, 2026-12-24; stages 3 to 6 are not.** The pressure test's results are at the end, and
 what changed while building is after them.
 
 ## What it is
@@ -287,14 +287,17 @@ New messages on `/ws`. `PROTOCOL_VERSION` stays 1.
 ## Drawing
 
 - `src/app/scene/`:
-  - `state.ts` (the fold), `camera.ts`, `notes.ts`: pure, with no three.js scene or DOM.
-  - `blend.ts` mixes two states whose gaps the world has filled with the files' values.
-  - `world.ts` applies a state to a three.js scene by comparing it with the last one applied.
+  - `state.ts` (the fold), `camera.ts`, `addresses.ts`, `player.ts` (the timeline's clock), `notes.ts`: pure, with no
+    three.js scene or DOM.
+  - `look.ts`: a **look** is a state whose gaps the world has filled with the files' values. It mixes two.
+  - `world.ts` works out the look of a state, and applies a look to a three.js scene, changing only what differs.
+  - `model.ts` is one loaded file with its parts under their addresses.
   - `surface.ts` makes the shader changes, for color lookup and depth. `material.clone()` drops them, so every copy goes
     through it.
   - `assets.ts` loads and keeps assets, dropping the least recently used over 512 MB, but never one that the state on
     screen uses. Dropped ones load again when scrubbed to; until then the last picture stays.
-  - `scene_body.ts` is a `StageBody`; `shot.ts` answers asks; `timeline.ts` is the bar under the stage.
+  - `scene_body.ts` is a `StageBody`; `shot.ts` answers asks.
+- `src/app/editors/viewer/scene_bar.ts` and `timeline.ts` are the bar under the stage.
 - The step's types are in `src/shared/scene.ts` and its checker in `src/shared/scene_check.ts`, for the server and the CLI.
 - `ModelScene` stays as it is for pushed models. Its file loading moves to `stage/model_load.ts`, which both use.
 - Every command is a ToolOp with its `canRun` and UX model availability: play, step back, step forward, live, agent's
@@ -396,3 +399,30 @@ screen, and playback that never catches up.
   browser" say why they do not apply.
 - **Not in stage 1:** thumbnails for scenes, which come with drawing in stage 2, and `shell` and `visible`, which come with
   `ask` in stage 3.
+
+## Changed while building stage 2
+
+- **Keys:** Space plays and pauses, `,` and `.` step, L goes live, C returns to the agent's camera. A "Scene" menu has them too.
+- **Three.js drops the material's name for lines and points** in a glTF, so material addresses come from the file's own
+  primitives. The overlay test on a line found it.
+- **`map` without `color`** draws the picture as it is. The file's own color would tint it.
+- **Settings may outlive a model.** The fold remembers which models there have been, so taking one away does not
+  report its nodes as mistakes.
+- **Zoom and pan** also free the camera, and Escape during a drag gives it back if that drag freed it.
+- **While files load**, the clock stops and the last picture stays. The next step's files load ahead.
+- **Memory:** files over the 512 MB limit go when the step changes, and never those of the step on screen or the ones
+  beside it. Those three steps can therefore take more than the limit.
+- **Thumbnails** are 640 by 480, drawn by a page that has the scene open. The server keeps the one of the latest step.
+- **Problems** show in the status line until `shot` and `inspect` report them. Notes, mesh data, fields, `colorBy` and
+  meshes from arrays are named there as not drawn yet.
+
+### Tested
+
+- Overlays: a decal and a line lying exactly in a plate, at layers 1 to 3 and three angles each, cover at least 95 % of
+  what they do when lifted clear. From behind the plate none shows at layer 3. This was in Chromium's software renderer only.
+- Scrubbing back gives the same pixels, and so does returning to the agent's camera beside a page that never left it.
+- Once, by a script that was not kept: a lost connection, switching between scenes, and a memory limit of 10 bytes.
+
+### Not yet tested
+
+- A real phone, other GPUs, a lost WebGL context, and large models.

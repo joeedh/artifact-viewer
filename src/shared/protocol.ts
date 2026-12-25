@@ -48,6 +48,8 @@ export interface VersionInfo {
   up?: UpAxis;
   /** Whether a thumbnail is stored. */
   thumb: boolean;
+  /** The step a scene's thumbnail shows. */
+  thumbStep?: number;
   /** How many steps a scene has. */
   steps?: number;
 }
@@ -100,6 +102,8 @@ export interface ThumbMessage {
   type: "thumb";
   id: string;
   version: number;
+  /** The step it shows, for a scene. */
+  step?: number;
   /** A WebP image in base64. */
   data: string;
 }
@@ -203,7 +207,9 @@ export function fileUrl(version: VersionInfo, path = version.entry): string {
 
 /** The address of a version's thumbnail, relative to the server. */
 export function thumbUrl(version: VersionInfo): string {
-  return `/t/${version.token}`;
+  // the answer is cached for good, and a scene's thumbnail changes as it grows
+  const step = version.thumbStep === undefined ? "" : `?step=${version.thumbStep}`;
+  return `/t/${version.token}${step}`;
 }
 
 export function latest(artifact: ArtifactInfo): VersionInfo {

@@ -7,7 +7,7 @@ import { dropRenderer, makeRenderer, ModelScene } from "./model_scene";
 import type { StageBody } from "./stage_view";
 
 // a drag across 400 pixels turns a model about half way round
-const TURN_RATE = Math.PI / 400;
+export const TURN_RATE = Math.PI / 400;
 const MAX_PITCH = Math.PI / 2 - 0.01;
 
 /** A 3D model on the stage, on a turntable. It draws only when something has changed. */
@@ -21,7 +21,7 @@ export class ModelBody implements StageBody {
   private readonly plays: boolean;
 
   private constructor(private readonly model: ModelScene) {
-    this.renderer = makeRenderer(model);
+    this.renderer = makeRenderer(model.scene);
     this.element = this.renderer.domElement;
     Object.assign(this.element.style, { position: "absolute", inset: "0", pointerEvents: "none" });
     this.plays = model.animated && !prefersStillness();

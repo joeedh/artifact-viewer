@@ -3,7 +3,7 @@ import { IntProperty, PinchViewOp, type CanRunResult, type ContextLike } from "p
 import { activeStage, type StageView } from "../stage/stage_view";
 import { def, unless, viewerCtx, ViewerOp, type AvailabilityTable } from "./op_base";
 
-const NOTHING_TO_ZOOM = "Only pictures and models can be zoomed.";
+const NOTHING_TO_ZOOM = "Only pictures, models and scenes can be zoomed.";
 
 function needsZoom(ctx: ContextLike): CanRunResult {
   return unless(viewerCtx(ctx).view.zoomable, NOTHING_TO_ZOOM);
@@ -14,6 +14,8 @@ const ZOOMS: AvailabilityTable[string] = {
   writes  : ["view.zoom"],
   outside : "where the picture lies in the stage",
 };
+// moving a scene's view takes its camera from the agent
+const MOVES = { ...ZOOMS, writes: [...ZOOMS.writes!, "view.cameraFree"] };
 
 /** Zooms in (`dir` 1) or out (`dir` -1) by a step, about the middle of the stage. */
 export class ZoomOp extends ViewerOp<{ dir: IntProperty }> {
@@ -27,8 +29,8 @@ export class ZoomOp extends ViewerOp<{ dir: IntProperty }> {
   static canRun = needsZoom;
 
   static readonly availability: AvailabilityTable = {
-    "view.zoom(dir=1)" : ZOOMS,
-    "view.zoom(dir=-1)": ZOOMS,
+    "view.zoom(dir=1)" : MOVES,
+    "view.zoom(dir=-1)": MOVES,
   };
 
   protected run() {
@@ -44,10 +46,10 @@ export class FitOp extends ViewerOp {
 
   static canRun = needsZoom;
 
-  static readonly availability: AvailabilityTable = { "view.fit()": ZOOMS };
+  static readonly availability: AvailabilityTable = { "view.fit()": MOVES };
 
   protected run() {
-    activeStage()?.fit();
+    activeStage()?.fitAll();
   }
 }
 

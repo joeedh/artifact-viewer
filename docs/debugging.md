@@ -64,3 +64,12 @@ took real effort to find, or when you learn a diagnostic technique worth reusing
 - **Fix:** targets come from the row's index alone; near the floor a row may be a little taller
   than the one above, and a wide last picture moves to the next row when that keeps the row
   closer to its target. `tests/app/model.test.ts` checks it.
+
+### A scene's material setting does nothing on glTF lines or points
+
+- **Symptom:** `materials: { "m/Mark": ... }` changed the triangles that use the material, and not the lines.
+- **Cause:** `GLTFLoader` makes a new `LineBasicMaterial` or `PointsMaterial` for them, and leaves it out of
+  `parser.associations`.
+- **Fix:** `model_load.ts` finds the material through the mesh's `meshes` and `primitives` numbers in the file.
+- **How to spot it next time:** test each kind of primitive alone. A test that counted the pixels of a decal and a line together
+  passed, since the decal had nearly all of them.

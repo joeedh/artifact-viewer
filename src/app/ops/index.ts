@@ -13,6 +13,7 @@ import {
   StepVersionOp,
 } from "./open_ops";
 import { BackOp, DetailsOp } from "./phone_ops";
+import { AgentCameraOp, LiveOp, PlayOp, ScrubOp, StepOp } from "./scene_ops";
 import { ActualSizeOp, DragViewOp, FitOp, ZoomOp } from "./view_ops";
 
 /** Every command of the viewer. */
@@ -33,6 +34,11 @@ export const viewerOps = [
   FitOp,
   ActualSizeOp,
   DragViewOp,
+  PlayOp,
+  StepOp,
+  LiveOp,
+  AgentCameraOp,
+  ScrubOp,
   BackOp,
   DetailsOp,
   TailscaleQrOp,

@@ -6,7 +6,7 @@ const SIZE = 640;
 const MAX_IMAGE = 80 * 1024 * 1024;
 const MAX_MODEL = 100 * 1024 * 1024;
 
-type Send = (id: string, version: number, base64: string) => void;
+type Send = (id: string, version: number, base64: string, step?: number) => void;
 
 /**
  * Makes small pictures of images and models, one at a time, and sends them to the server, which
@@ -20,8 +20,13 @@ export class ThumbnailMaker {
 
   /** Asks for a thumbnail of `version`, unless it has one, or has been asked for before. */
   request(id: string, version: VersionInfo) {
-    const limit = { image: MAX_IMAGE, model: MAX_MODEL }[version.kind as string] ?? 0;
-    if (version.thumb || version.bytes > limit || this.asked.has(version.token)) {
+    const limit = { image: MAX_IMAGE, model: MAX_MODEL }[version.kind as string];
+    if (
+      limit === undefined ||
+      version.thumb ||
+      version.bytes > limit ||
+      this.asked.has(version.token)
+    ) {
       return;
     }
     this.asked.add(version.token);
@@ -31,6 +36,14 @@ export class ThumbnailMaker {
         this.send(id, version.version, await encode(canvas));
       })
       .catch((error: unknown) => console.warn(`No thumbnail for ${id}:`, error));
+  }
+
+  /** Sends a picture of a scene at `step`, which the scene draws itself. */
+  offer(id: string, version: number, step: number, canvas: HTMLCanvasElement) {
+    encode(canvas).then(
+      (data) => this.send(id, version, data, step),
+      (error: unknown) => console.warn(`No thumbnail for ${id}:`, error)
+    );
   }
 }
 
@@ -52,7 +65,7 @@ async function drawImage(version: VersionInfo): Promise<HTMLCanvasElement> {
 
 async function drawModel(version: VersionInfo): Promise<HTMLCanvasElement> {
   const model = await ModelScene.load(version);
-  const renderer = makeRenderer(model);
+  const renderer = makeRenderer(model.scene);
   try {
     renderer.setSize(SIZE, SIZE, false);
     model.draw(renderer, SIZE, SIZE);

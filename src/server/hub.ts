@@ -330,14 +330,19 @@ class Connection {
     if (!this.isViewer) {
       throw new Refused("not-allowed", "Only a viewer makes thumbnails.");
     }
-    const { id, version } = message;
+    const { id, version, step } = message;
     const data = Buffer.from(String(message.data), "base64");
     const isWebp =
       data.toString("latin1", 0, 4) === "RIFF" && data.toString("latin1", 8, 12) === "WEBP";
     if (!isWebp || data.length > MAX_THUMB) {
       throw new Refused("bad-message", "A thumbnail must be a WebP image of at most 256 KB.");
     }
-    const artifact = await this.store.saveThumb(String(id), Number(version), data);
+    const artifact = await this.store.saveThumb(
+      String(id),
+      Number(version),
+      data,
+      Number(step ?? 0)
+    );
     if (artifact) {
       this.hub.announce(artifact);
     }

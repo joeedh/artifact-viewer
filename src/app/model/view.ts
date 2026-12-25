@@ -7,9 +7,25 @@ export interface StageFacts {
   turnable: boolean;
   hasActualSize: boolean;
   zoom: number;
+  /** A scene's step on screen, from 1, and how many it has. Both are 0 for anything else. */
+  step: number;
+  steps: number;
+  playing: boolean;
+  live: boolean;
+  cameraFree: boolean;
 }
 
-const NO_STAGE: StageFacts = { zoomable: false, turnable: false, hasActualSize: false, zoom: 1 };
+const NO_STAGE: StageFacts = {
+  zoomable     : false,
+  turnable     : false,
+  hasActualSize: false,
+  zoom         : 1,
+  step         : 0,
+  steps        : 0,
+  playing      : false,
+  live         : false,
+  cameraFree   : false,
+};
 
 /** Which artifact is open, and at which version. */
 export class View {
@@ -77,6 +93,34 @@ export class View {
   }
   get zoom() {
     return this.stage.zoom;
+  }
+
+  get step() {
+    return this.stage.step;
+  }
+  get steps() {
+    return this.stage.steps;
+  }
+  /** Whether a scene is open that has a step to show. */
+  get hasSteps() {
+    return this.steps > 0;
+  }
+  get hasStepBefore() {
+    return this.step > 1;
+  }
+  get hasStepAfter() {
+    return this.step < this.steps;
+  }
+  get playing() {
+    return this.stage.playing;
+  }
+  /** Whether a scene follows new steps as they come. */
+  get live() {
+    return this.stage.live;
+  }
+  /** Whether the person has moved a scene's camera from the agent's place for it. */
+  get cameraFree() {
+    return this.stage.cameraFree;
   }
 
   clearStage() {

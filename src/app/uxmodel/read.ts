@@ -10,6 +10,7 @@ import { viewerDeclarations } from "./declarations";
 
 type ViewerAdapterContext = AdapterContext & {
   readonly api: { execTool(ctx: unknown, path: string): Promise<unknown> };
+  readonly view: { hasSteps: boolean };
   readonly library: { artifacts: Artifact[]; projects: { uid: number }[] };
 };
 
@@ -28,6 +29,14 @@ function openKind(kind: string) {
   };
 }
 
+/** Opens a scene and waits for its steps, which come after it. */
+async function openScene(ctx: ViewerAdapterContext) {
+  await openKind("scene")(ctx);
+  while (!ctx.view.hasSteps) {
+    await new Promise((done) => setTimeout(done, 50));
+  }
+}
+
 /**
  * The states the viewer's controls are read in, in order. The stage is built only for a picture
  * or a model, and the zoom commands may run only then.
@@ -36,6 +45,9 @@ export const viewerStates: readonly AppStateDef<ViewerAdapterContext>[] = [
   { name: "a picture open", enter: openKind("image") },
   { name: "a model open", enter: openKind("model") },
   { name: "a document open", enter: openKind("markdown") },
+  { name: "a scene open", enter: openScene },
+  { name: "a scene at its first step", enter: (ctx) => run(ctx, "scene.step(dir=-1)") },
+  { name: "a scene's camera moved", enter: (ctx) => run(ctx, "view.fit()") },
   {
     name : "one project shown",
     enter: (ctx) => run(ctx, `library.show_project(id=${ctx.library.projects[0].uid})`),

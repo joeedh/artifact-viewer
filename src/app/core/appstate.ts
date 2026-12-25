@@ -5,6 +5,7 @@ import { LibraryEditor } from "../editors/library/library_editor";
 import { PhoneShell } from "../editors/phone/phone_shell";
 import { Connection, socketUrl } from "../model/connection";
 import { Library, type Artifact } from "../model/library";
+import { SceneFeed } from "../model/scene_feed";
 import { Settings, type SettingsStore } from "../model/settings";
 import { View } from "../model/view";
 import { ThumbnailMaker } from "../stage/thumbnails";
@@ -20,8 +21,8 @@ export class ViewerState extends simple.AppState {
   readonly library = new Library(() => this.api.notifyChange());
   readonly view = new View(this.library);
   readonly settings: Settings;
-  readonly thumbnails = new ThumbnailMaker((id, version, data) =>
-    this.connection?.send({ type: "thumb", id, version, data })
+  readonly thumbnails = new ThumbnailMaker((id, version, data, step) =>
+    this.connection?.send({ type: "thumb", id, version, data, step })
   );
   /** The phone's shell, which a desktop does not have. */
   phone: PhoneShell | undefined;
@@ -36,6 +37,8 @@ export class ViewerState extends simple.AppState {
   /** The uid of an artifact that has just arrived, for the library to bring in. */
   arrived = -1;
 
+  /** The steps of the scene that is open. */
+  private feed: SceneFeed | undefined;
   private connection: Connection | undefined;
   private refusalTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -64,6 +67,9 @@ export class ViewerState extends simple.AppState {
       (open) => {
         this.connected = open;
         this.everConnected ||= open;
+        if (open) {
+          this.feed?.ask();
+        }
         this.api.notifyChange();
       }
     );
@@ -94,6 +100,10 @@ export class ViewerState extends simple.AppState {
         }
         break;
       }
+      case "scene-log":
+      case "scene-step":
+        this.feed?.receive(message);
+        break;
       case "reach":
         this.reach = { lan: message.lan, tailscale: message.tailscale };
         break;
@@ -102,6 +112,16 @@ export class ViewerState extends simple.AppState {
         break;
     }
     this.api.notifyChange();
+  }
+
+  /** Starts reading a scene's steps, in place of those of the last scene that was open. */
+  openFeed(id: string, version: number): SceneFeed {
+    this.feed = new SceneFeed(id, version, (message) => this.connection?.send(message));
+    return this.feed;
+  }
+
+  closeFeed() {
+    this.feed = undefined;
   }
 
   /** Opens `artifact` at `version`, or at its newest. */

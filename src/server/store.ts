@@ -176,16 +176,32 @@ export class Store {
   }
 
   resolveThumb(token: string): string | undefined {
+    const scene = this.scenes.get(token);
+    if (scene) {
+      return scene.thumbPath;
+    }
     const found = this.byToken.get(token);
     return found?.version.thumb
       ? join(found.entry.dir, String(found.version.version), THUMB)
       : undefined;
   }
 
-  /** Keeps the first thumbnail offered for a version. Answers the artifact when it was kept. */
-  async saveThumb(id: string, version: number, data: Buffer): Promise<ArtifactInfo | undefined> {
+  /**
+   * Keeps the first thumbnail offered for a version, or for a scene the one of the latest `step`.
+   * Answers the artifact when it was kept.
+   */
+  async saveThumb(
+    id: string,
+    version: number,
+    data: Buffer,
+    step = 0
+  ): Promise<ArtifactInfo | undefined> {
     const entry = this.entries.get(id);
     const info = entry?.info.versions.find((v) => v.version === version);
+    const scene = info && this.scenes.get(info.token);
+    if (scene) {
+      return (await scene.saveThumb(step, data)) ? entry!.info : undefined;
+    }
     if (!entry || !info || info.thumb) {
       return undefined;
     }

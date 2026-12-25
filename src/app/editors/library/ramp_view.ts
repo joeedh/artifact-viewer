@@ -220,10 +220,13 @@ export class RampView<CTX extends IContextBase = IContextBase> extends UIBase<CT
 }
 UIBase.register(RampView);
 
-// a model's thumbnail is square, and a page of text reads best a little taller than wide
+// a model's thumbnail is square, a scene's is 4 by 3 (scene_body.ts), and a page of text reads best a little taller than wide
 function ratioOf(version: { kind: string; width?: number; height?: number }): number {
   if (version.width && version.height) {
     return version.width / version.height;
   }
-  return { text: 0.85, markdown: 0.85, html: 1.4, video: 1.6, audio: 1.6 }[version.kind] ?? 1;
+  return (
+    { text: 0.85, markdown: 0.85, html: 1.4, video: 1.6, audio: 1.6, scene: 4 / 3 }[version.kind] ??
+    1
+  );
 }

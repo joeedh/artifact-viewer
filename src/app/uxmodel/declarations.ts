@@ -92,6 +92,11 @@ const toolSorts: Declarations["toolSorts"] = [
     why: "a press on the stage starts it (stage_view.ts press); the stage.drag machine's press row stands for it, and names no command, since a drag has no menu or button to share it with",
   },
   {
+    tool: "scene.scrub",
+    sort: "gesture",
+    why : "a press on a scene's timeline starts it (timeline.ts press)",
+  },
+  {
     tool: "panzoom.pinch",
     sort: "gesture",
     why : "a second touch on the stage starts it (stage_view.ts pinchFrom)",
@@ -152,6 +157,14 @@ const surfaces: Declarations["surfaces"] = [
     rawHandlers: 2,
     why: "the stage takes the presses and the wheel over a picture or a model (stage_view.ts init)",
   },
+  {
+    scope      : "artifact_viewer",
+    key        : "surface:timeline",
+    selector   : "artifact-timeline-x",
+    machines   : ["timeline.scrub"],
+    rawHandlers: 0,
+    why        : "a scene's track takes a press to drag along (timeline.ts init)",
+  },
 ];
 
 /** What a press on the stage does, as stage_view.ts press and DragViewOp do it. */
@@ -161,6 +174,15 @@ const facts: Declarations["facts"] = [
     values  : ["left", "middle", "right", "other"],
     typeName: "StageButton",
   },
+];
+
+/** What moving along a scene's timeline changes. */
+const TIMELINE = [
+  "view.step",
+  "view.hasStepBefore",
+  "view.hasStepAfter",
+  "view.playing",
+  "view.live",
 ];
 
 const machines: Declarations["machines"] = [
@@ -181,12 +203,36 @@ const machines: Declarations["machines"] = [
       { from: "dragging", on: "cancel", to: "idle", does: "drag.restore", restores: true },
       { from: "dragging", on: "key:Escape", to: "idle", does: "drag.restore", restores: true },
     ],
-    // a drag moves or turns what is shown, and its zoom stays; no term holds where it lies
-    writes     : { "drag.start": [], "drag.move": [], "drag.restore": [] },
+    // a drag moves or turns what is shown, and its zoom stays; no term holds where it lies. In a
+    // scene the first move takes the camera from the agent
+    writes: {
+      "drag.start"  : [],
+      "drag.move"   : ["view.cameraFree"],
+      "drag.restore": ["view.cameraFree"],
+    },
     unreadable: [
       "a left drag turns a model and moves a picture, and a right or middle drag moves either (stage_view.ts press); the language reads no difference between turning and moving, since neither changes a term",
       "a second touch while the first is down starts panzoom.pinch (stage_view.ts pinchFrom); the language has no second pointer",
     ],
+  },
+  {
+    id         : "timeline.scrub",
+    initial    : "idle",
+    transitions: (_p, fact) => [
+      {
+        from: "idle",
+        on  : "press",
+        to  : "scrubbing",
+        when: { op: "eq", term: fact("pointer.button"), value: "left" },
+        does: "scrub.seek",
+      },
+      { from: "idle", on: "press", to: "idle" },
+      { from: "scrubbing", on: "move", to: "scrubbing", does: "scrub.seek" },
+      { from: "scrubbing", on: "release", to: "idle" },
+      { from: "scrubbing", on: "cancel", to: "idle", does: "scrub.restore", restores: true },
+      { from: "scrubbing", on: "key:Escape", to: "idle", does: "scrub.restore", restores: true },
+    ],
+    writes     : { "scrub.seek": TIMELINE, "scrub.restore": TIMELINE },
   },
 ];
 
@@ -199,6 +245,21 @@ function availability(): Record<string, Availability> {
   return out;
 }
 
+const presenceConditions: Declarations["presenceConditions"] = (p) => [
+  {
+    nodes: ["scene.step(dir=-1)", "scene.play()", "scene.step(dir=1)", "scene.live()"].map(
+      (command) => `artifact_viewer/cmd:${command}`
+    ),
+    when : p.eq("view.hasSteps", true),
+    why  : "the bar under the stage shows only for a scene with steps (scene_bar.ts show)",
+  },
+  {
+    nodes: ["artifact_viewer/cmd:scene.agent_camera()"],
+    when : p.eq("view.cameraFree", true),
+    why  : "there is nothing to go back to until the person moves the camera (scene_bar.ts show)",
+  },
+];
+
 /** Everything the viewer's model needs written by hand. */
 export const viewerDeclarations: Declarations = {
   kinds,
@@ -209,7 +270,9 @@ export const viewerDeclarations: Declarations = {
   surfaces,
   facts,
   machines,
-  availability : availability(),
+  presenceConditions,
+  conditionTerms: { presence: ["view.hasSteps", "view.cameraFree"] },
+  availability  : availability(),
   // the refusal reporter (app.ts, setRefusalReporter) shows the reason in the status line
-  refusalWrites: ["lastRefusal"],
+  refusalWrites : ["lastRefusal"],
 };

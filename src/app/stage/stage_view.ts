@@ -8,6 +8,7 @@ import {
   type PinchHost,
 } from "path.ux";
 
+import type { SceneControls } from "../scene/controls";
 import type { DragKind } from "../ops/view_ops";
 import { DragViewOp } from "../ops/view_ops";
 import { Backdrops } from "../model/settings";
@@ -28,7 +29,15 @@ export interface StageBody {
   /** Turns a model by a drag in CSS pixels. */
   turnBy?(dx: number, dy: number): void;
   /** Where a model is turned to, for a drag that is taken back. */
-  turn?: readonly [number, number];
+  turn?: unknown;
+  /** Called before the person turns, moves or zooms it. */
+  grab?(): void;
+  /** Called before the person fits it. */
+  frameAll?(): void;
+  /** The scene it plays, where it is one. */
+  readonly scene?: SceneControls;
+  /** Called when what it shows of itself has changed without the stage's doing. */
+  onchange?: () => void;
   /** What the status line says of it. */
   describe(): string;
   dispose(): void;
@@ -103,6 +112,7 @@ export class StageView<CTX extends IContextBase = IContextBase> extends UIBase<C
     this.body = body;
     this.hidden = body === undefined;
     if (body) {
+      body.onchange = () => this.onview();
       active = this as unknown as StageView;
       this.shadow.appendChild(body.element);
       this.fit();
@@ -148,6 +158,18 @@ export class StageView<CTX extends IContextBase = IContextBase> extends UIBase<C
     this.moved();
   }
 
+  /** Fits it as the person asked, which a resized stage does not count as. */
+  fitAll() {
+    this.body?.frameAll?.();
+    this.fit();
+  }
+
+  /** Gives a scene's camera back to the agent. */
+  returnCamera() {
+    this.body?.scene?.returnCamera();
+    this.fit();
+  }
+
   actualSize() {
     this.zoomTo(this.ownScale, this.middle);
   }
@@ -160,6 +182,7 @@ export class StageView<CTX extends IContextBase = IContextBase> extends UIBase<C
     if (kind === "turn") {
       this.body?.turnBy?.(dx, dy);
     } else {
+      this.body?.grab?.();
       this.transform.panBy(dx, dy);
       this.fitted = false;
     }
@@ -195,6 +218,7 @@ export class StageView<CTX extends IContextBase = IContextBase> extends UIBase<C
         zoom: this.transform.scale,
       }),
       setView: (panX, panY, zoom) => {
+        this.body?.grab?.();
         const t = this.transform;
         t.scale = Math.min(Math.max(zoom, t.minScale), t.maxScale);
         t.pan.loadXY(panX, panY);
@@ -222,6 +246,7 @@ export class StageView<CTX extends IContextBase = IContextBase> extends UIBase<C
   }
 
   private zoomTo(scale: number, center: [number, number]) {
+    this.body?.grab?.();
     this.transform.setScale(scale, center);
     this.fitted = false;
     this.moved();

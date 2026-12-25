@@ -39,6 +39,14 @@ export const OPENING = [
   "view.zoomable",
   "view.turnable",
   "view.hasActualSize",
+  "view.step",
+  "view.steps",
+  "view.hasSteps",
+  "view.hasStepBefore",
+  "view.hasStepAfter",
+  "view.playing",
+  "view.live",
+  "view.cameraFree",
   "viewerOpen",
 ];
 

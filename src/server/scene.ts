@@ -1,3 +1,4 @@
+import { readdir, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import type { FileInfo, VersionInfo } from "../shared/protocol";
@@ -9,6 +10,7 @@ import { LineLog } from "./line_log";
 import { Refused } from "./refused";
 
 const DIGEST_LENGTH = 32;
+const THUMB = /^thumb-(\d+)\.webp$/;
 
 type StepLine = { time: number; step: SceneStep };
 type AssetLine = { digest: string; files: FileInfo[] };
@@ -40,6 +42,9 @@ export class Scene {
       scene.list(JSON.parse(line) as AssetLine);
     }
     info.steps = steps.count;
+    const thumbs = (await readdir(dir)).map((name) => Number(THUMB.exec(name)?.[1] ?? 0));
+    info.thumbStep = Math.max(...thumbs) || undefined;
+    info.thumb = info.thumbStep !== undefined;
     if (steps.last !== undefined) {
       info.time = (JSON.parse(steps.last) as StepLine).time;
     }
@@ -84,6 +89,31 @@ export class Scene {
     });
   }
 
+  get thumbPath(): string | undefined {
+    const { thumbStep } = this.info;
+    return thumbStep === undefined ? undefined : this.thumbOf(thumbStep);
+  }
+
+  /** Keeps a thumbnail of a step in place of one of an earlier step. Answers whether it did. */
+  saveThumb(step: number, data: Buffer): Promise<boolean> {
+    return this.queued(async () => {
+      const before = this.info.thumbStep ?? 0;
+      if (!Number.isSafeInteger(step) || step <= before || step > this.steps.count) {
+        return false;
+      }
+      // under another name until it is whole, since the next start trusts what it finds
+      const partial = join(this.dir, "thumb.part");
+      await writeFile(partial, data);
+      await rename(partial, this.thumbOf(step));
+      this.info.thumbStep = step;
+      this.info.thumb = true;
+      if (before > 0) {
+        await rm(this.thumbOf(before), { force: true });
+      }
+      return true;
+    });
+  }
+
   /** Why files of this many bytes do not fit, or undefined when they do. */
   tooLarge(bytes: number): string | undefined {
     return this.info.bytes + bytes > MAX_ASSETS
@@ -109,6 +139,10 @@ export class Scene {
       await incoming.discard();
       return `${digest}/${entry}`;
     });
+  }
+
+  private thumbOf(step: number) {
+    return join(this.dir, `thumb-${step}.webp`);
   }
 
   private check(step: unknown): asserts step is SceneStep {

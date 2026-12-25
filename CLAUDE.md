@@ -29,6 +29,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
   - `ops/`: every command as a ToolOp, each with its `canRun` and its UX model availability.
   - `editors/`: library (the recency ramp), viewer, details, and the phone shell.
   - `stage/`: the stage for pictures and models (three.js), documents, thumbnails.
+  - `scene/`: 3D scenes told in steps: folding, blending, the player's clock, drawing.
+    `docs/plans/2026-12-24-scene-protocol.md` has the design.
   - `uxmodel/`: the declarations and reader page for path.ux's UX model.
 - `src/electron`: main process (starts the server, opens a sandboxed window) and preload.
 - `vendor/path.ux`: the path.ux submodule. Don't edit or commit it without asking.

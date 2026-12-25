@@ -30,6 +30,17 @@ export const COMMAND_GROUPS: readonly CommandGroup[] = [
     ],
   },
   {
+    name: "Scene",
+    rows: [
+      `${T.PLAY}|Play or pause`,
+      `${T.STEP_BACK}|Previous step`,
+      `${T.STEP_ON}|Next step`,
+      T.LIVE,
+      Menu.SEP,
+      T.AGENT_CAMERA,
+    ],
+  },
+  {
     name: "View",
     rows: [
       `${T.ZOOM_IN}|Zoom in`,
@@ -63,6 +74,11 @@ export function addScreenKeys(keymap: KeyMap | undefined) {
     ["Key1", T.ACTUAL_SIZE],
     ["=", T.ZOOM_IN],
     ["-", T.ZOOM_OUT],
+    ["Space", T.PLAY],
+    [",", T.STEP_BACK],
+    [".", T.STEP_ON],
+    ["L", T.LIVE],
+    ["C", T.AGENT_CAMERA],
   ];
   for (const [key, path] of keys) {
     keymap?.add(new HotKey(key, [], path));
