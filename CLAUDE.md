@@ -7,8 +7,10 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - `pnpm build`: bundle everything into `dist/` (`--only=web,uxmodel,server,cli,main` for parts).
 - `pnpm start`: the Electron app (build first). `pnpm serve`: the server alone, for a browser.
   Either takes `--lan` to listen beyond this machine; `ARTIFACT_VIEWER_HOME` moves the store.
-- `pnpm start --cdp`: also opens the Chrome DevTools Protocol on `127.0.0.1:17787`. It stays on this
-  machine with `--lan` too.
+- `pnpm start --cdp`: also opens the Chrome DevTools Protocol on `127.0.0.1:17787`, to inspect or
+  screenshot the running app with `chromium.connectOverCDP` from `playwright-core`.
+  - It stays on this machine with `--lan` too. `pnpm serve` has no such flag.
+  - It only works as the app starts, so close a viewer that is already open first.
 - `pnpm typecheck`, `pnpm lint`, `pnpm format` / `pnpm format:check`.
 - `pnpm test`: vitest. The `tests/app/browser` and `uxmodel` tests build the page themselves and
   drive it in Chromium through `playwright-core`.
