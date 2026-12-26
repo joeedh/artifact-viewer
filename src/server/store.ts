@@ -130,6 +130,30 @@ export class Store {
     return info && this.scenes.get(info.token);
   }
 
+  /** Says that there is no such scene, and where the agent may have meant to look. */
+  noScene(id: string, version?: number): Refused {
+    const isScene = (info: ArtifactInfo | undefined) =>
+      info !== undefined && latest(info).kind === "scene";
+    const [project, session, name] = id.split("/");
+    const here = this.get(id);
+    if (version !== undefined && here && isScene(here)) {
+      const text = `The scene "${name}" has no version ${version}. Its newest is ${latest(here).version}.`;
+      return new Refused("not-found", text);
+    }
+    // the command line takes the project from the folder it runs in, which an agent may have left
+    const others = this.list()
+      .filter((info) => isScene(info) && info.id.endsWith(`/${session}/${name}`))
+      .map((info) => info.id.split("/")[0]);
+    const hint =
+      others.length > 0
+        ? `This session has one in another project. Add --project ${others.join(" or --project ")}.`
+        : "The project is that of the current folder, unless --project names another.";
+    return new Refused(
+      "not-found",
+      `There is no scene "${name}" in the project "${project}". ${hint}`
+    );
+  }
+
   /** What the person has said about any version of a scene, or undefined when it is no scene. */
   commentsOn(id: string): Promise<Comments> | undefined {
     const entry = this.entries.get(id);

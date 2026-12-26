@@ -92,3 +92,12 @@ took real effort to find, or when you learn a diagnostic technique worth reusing
   Deleting a buffer takes it out of the vertex array object that is bound at the time, and three.js does not notice.
 - **Fix:** `freeUnshared` in `scene/shape.ts` disposes a geometry with only the arrays that are its own.
 - **How to spot it next time:** set `MOST_BYTES` in `scene/assets.ts` to 10 and run the scene page tests.
+
+### Scrollbars are grey whatever the theme
+
+- **Symptom:** a grey band under the project tabs, and another down the library's right side, though the
+  parts set `scrollbar-color` or `scrollbar-width` on `:host`.
+- **Cause:** path.ux puts a rule for `*` on the page with the theme's `scrollbars`, grey unless set. A rule from outside
+  a shadow root wins over the `:host` rule inside it, however weak its selector is.
+- **Fix:** set `scrollbars` in `src/app/core/theme.ts`.
+- **How to spot it next time:** `getComputedStyle(element).scrollbarColor` in the console.

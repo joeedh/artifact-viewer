@@ -26,6 +26,8 @@ artifact scene help                                         # every option
 
 - If `artifact` is not on the PATH, run `node <viewer repo>/dist/cli.mjs` in its place.
 - PowerShell has no `<`. Use `Get-Content steps.jsonl | artifact scene step gear-fix@1`.
+- A scene belongs to the project of the folder that you run `scene new` in. Run the other commands there too, or
+  add `--project <name>`.
 - `artifact status` says whether a viewer is running. If none is, ask the user to start it. Do not
   start it yourself.
 - `shot` and `inspect` need a page of the viewer to be open. If they say that none is, ask the user
@@ -101,7 +103,7 @@ user wants to go through it with you. A scene that only reports something needs 
          "at"     : { "node": "box/Plate", "point": [1.2, 0.1, 0.4] }
        }
      ],
-     "then"    : "artifact scene listen gear-fix --after 1"
+     "then"    : "artifact scene listen gear-fix --project gearbox --after 1"
    }
    ```
 

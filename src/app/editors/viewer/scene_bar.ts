@@ -11,7 +11,6 @@ export class SceneBar {
   private readonly rows: { row: Container<any>; display: string }[];
   private readonly play: UIBase & { name: string };
   private readonly agentCamera: UIBase;
-  private readonly agentDisplay: string;
   private readonly comment: UIBase;
   private readonly timeline: Timeline;
 
@@ -39,7 +38,6 @@ export class SceneBar {
     // on a phone the row of buttons is full without it
     this.comment = first.tool(T.COMMENT) as UIBase;
     this.agentCamera = first.tool(T.AGENT_CAMERA) as UIBase;
-    this.agentDisplay = this.agentCamera.style.display;
     this.show(undefined);
   }
 
@@ -54,7 +52,8 @@ export class SceneBar {
     for (const { row, display } of this.rows) {
       row.style.display = scene?.steps ? display : "none";
     }
-    this.agentCamera.style.display = scene?.cameraFree ? this.agentDisplay : "none";
+    // what a button gives itself, though only after it has been made
+    this.agentCamera.style.display = scene?.cameraFree ? "flex" : "none";
     const label = scene?.playing ? "Pause" : "Play";
     if (this.play.name !== label) {
       this.play.name = label;

@@ -46,8 +46,13 @@ async function push(name: string, data: string, options: { title?: string; note?
 const svg = (color: string) =>
   `<svg xmlns="http://www.w3.org/2000/svg" width="40" height="30"><rect width="40" height="30" fill="${color}"/></svg>`;
 
-async function open(query = "", viewport = { width: 1280, height: 800 }) {
-  const context = await browser.newContext({ viewport, hasTouch: query.includes("mobile=1") });
+async function open(
+  query = "",
+  viewport = { width: 1280, height: 800 },
+  colorScheme: "light" | "dark" = "light"
+) {
+  const hasTouch = query.includes("mobile=1");
+  const context = await browser.newContext({ viewport, hasTouch, colorScheme });
   const page = await context.newPage();
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
@@ -153,6 +158,20 @@ test("the project tabs show one project at a time", async () => {
   await expect.poll(() => page.locator("[data-artifact-id]").count()).toBeGreaterThan(1);
   await page.context().close();
 });
+
+test.each(["light", "dark"] as const)(
+  "scrollbars have the colours of the %s theme",
+  async (mode) => {
+    const { page } = await open("", undefined, mode);
+    const edge = mode === "light" ? "rgb(157, 173, 180)" : "rgb(70, 89, 97)";
+    for (const part of ["artifact-projects-x", "artifact-ramp-x", "artifact-details-x .details"]) {
+      const color = () =>
+        page.locator(part).evaluate((element) => getComputedStyle(element).scrollbarColor);
+      await expect.poll(color, { message: part }).toBe(`${edge} rgba(0, 0, 0, 0)`);
+    }
+    await page.context().close();
+  }
+);
 
 test("on a phone an artifact opens over the library, and Back returns to it", async () => {
   const { page, errors } = await open("?mobile=1", { width: 390, height: 800 });

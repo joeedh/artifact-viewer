@@ -7,6 +7,7 @@ import { BadStep, checkStep } from "../shared/scene_check";
 import { makeBundle, type Bundle } from "./bundle";
 import type { SceneRef, ViewerClient } from "./client";
 import { connect, readUp, UserError, WHERE } from "./find_viewer";
+import { findProject } from "./identity";
 import { listen, nextCommand } from "./listen";
 
 export const SCENE_HELP = `Show something in 3D, one step at a time.
@@ -58,7 +59,8 @@ Listen prints JSON: "comments", and in "then" the command to run once you have r
 comes again, marked "again", until that command says it was read. Run it in the background. If the
 viewer restarts it goes on, and it gives up after 5 minutes without one.
 
-All take --project, --session, --url and --key, as push does. New, step, replace and remove also take --json, and
+All take --project, --session, --url and --key, as push does. The project is that of the current
+folder unless --project names another, so give it when you work from more than one folder. New, step, replace and remove also take --json, and
 shot and inspect always print JSON. Those two need a page of the viewer to be open somewhere,
 though it may be minimised or showing something else.
 
@@ -363,7 +365,9 @@ async function listenToUser(args: string[]) {
   try {
     const last = comments.at(-1)?.number;
     const read = last ?? (after === undefined ? undefined : Number(after));
-    const then = nextCommand(name, read, { ...where, wait });
+    // it may be run from another folder, which would name another project
+    const project = where.project ?? findProject();
+    const then = nextCommand(name, read, { ...where, project, wait });
     // only what has left this process can be called delivered
     await new Promise<void>((done, failed) =>
       process.stdout.write(`${JSON.stringify({ comments, then })}\n`, (error) =>

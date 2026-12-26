@@ -5,7 +5,7 @@ import { addStyle, el, runTool } from "../parts";
 
 const CSS = `
 :host { display: flex; flex: none; gap: 4px; padding: 0 8px 8px; overflow-x: auto;
-  background: var(--rail); scrollbar-width: none; }
+  background: var(--rail); }
 button { flex: none; display: flex; align-items: center; gap: 6px; height: var(--row-height);
   padding: 0 10px; border: 0; border-radius: 4px; background: none; cursor: pointer;
   font-stretch: 86%; }

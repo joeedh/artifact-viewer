@@ -190,6 +190,8 @@ export function makeTheme(dark: boolean, mobile = false) {
       "hr-color"           : p.edge,
       "opaque-background"  : p.rail,
     },
+    // path.ux puts these on every element, over what a part's own `:host` says
+    scrollbars  : { color: "transparent", color2: p.edge, border: "none" },
     strip: {
       "background-color": "transparent",
       "border-color"    : "transparent",

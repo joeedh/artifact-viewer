@@ -120,7 +120,7 @@ export class Hub {
   async commentsOn(id: string): Promise<Comments> {
     const comments = await this.options.store.commentsOn(id);
     if (!comments) {
-      throw new Refused("not-found", `There is no scene ${id}.`);
+      throw this.options.store.noScene(id);
     }
     const send = (message: ServerMessage) => {
       for (const connection of this.connections) {
@@ -527,7 +527,7 @@ class Connection implements Page {
   private findScene(id: string, version: number): { id: string; scene: Scene } {
     const scene = this.store.scene(id, version);
     if (!scene) {
-      throw new Refused("not-found", `There is no scene ${id} with a version ${version}.`);
+      throw this.store.noScene(id, version);
     }
     return { id, scene };
   }

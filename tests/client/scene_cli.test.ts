@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { build } from "esbuild";
 import { afterAll, beforeAll, expect, test } from "vitest";
@@ -33,10 +33,12 @@ afterAll(async () => {
   await work.remove();
 });
 
-function scene(args: string[], input = "") {
+/** Runs a command in the project "Demo", or in that of `folder`. */
+function scene(args: string[], input = "", folder?: string) {
   return new Promise<{ code: number | null; out: string; err: string }>((done) => {
-    const child = spawn(process.execPath, [cli, "scene", ...args, "--project", "Demo"], {
-      cwd: work.dir,
+    const project = folder === undefined ? ["--project", "Demo"] : [];
+    const child = spawn(process.execPath, [cli, "scene", ...args, ...project], {
+      cwd: folder ?? work.dir,
       env: { ...process.env, ARTIFACT_VIEWER_HOME: t.root, CLAUDE_CODE_SESSION_ID: "abcdefgh" },
     });
     let [out, err] = ["", ""];
@@ -155,6 +157,30 @@ test("replaces and removes a step, and says what is left", async () => {
   expect(stored.revision).toBe(3);
 });
 
+test("a scene can be used from another folder than the one it was made in", async () => {
+  const folder = join(work.dir, "Part Files");
+  await mkdir(folder);
+  // no --project, so each command takes that of its folder
+  await scene(["new", "moved"], "", folder);
+  await scene(["step", "moved@1"], '{"title":"One"}', folder);
+  const { then } = JSON.parse((await scene(["listen", "moved", "--wait", "0"], "", folder)).out);
+  expect(then).toBe("artifact scene listen moved --project 'Part Files' --wait 0");
+
+  const hint = "This session has one in another project. Add --project part-files.";
+  for (const args of [
+    ["listen", "moved"],
+    ["step", "moved@1"],
+    ["remove", "moved@1", "--step", "1"],
+  ]) {
+    const { code, err } = await scene(args, '{"title":"Two"}');
+    expect([code, err]).toEqual([1, expect.stringContaining(hint)]);
+  }
+  const step = ["step", "moved@1", "--project", "part-files"];
+  expect((await scene(step, '{"title":"Two"}', work.dir)).out).toBe("Step 2: Two\n");
+  const none = await scene(["step", "moved@7", "--project", "part-files"], '{"title":"x"}', folder);
+  expect(none.err).toContain('The scene "moved" has no version 7. Its newest is 1.');
+});
+
 test("listens until the user comments, and says how to go on", async () => {
   await scene(["new", "talked-about"]);
   await scene(["step", "talked-about@1"], '{"title":"One"}');
@@ -205,7 +231,9 @@ test("listens until the user comments, and says how to go on", async () => {
     { comments: [], then: `artifact scene listen talked-about --project Demo --wait 0 --after 1` },
   ]);
   expect((await scene(["listen", "talked-about", "--after", "x"])).err).toContain("--after is");
-  expect((await scene(["listen", "nothing"])).err).toContain("There is no scene");
+  expect((await scene(["listen", "nothing"])).err).toContain(
+    'There is no scene "nothing" in the project "demo". The project is that of the current folder'
+  );
   page.close();
 });
 
@@ -222,9 +250,7 @@ test("a mistake in any step sends none of them", async () => {
     expect([code, err]).toEqual([1, expect.stringContaining(reason)]);
   }
   expect((await scene(["step", "checked"], good)).err).toContain("such as gear-fix@1");
-  expect((await scene(["step", "checked@7"], good)).err).toContain(
-    "no scene demo/abcdefgh/checked"
-  );
+  expect((await scene(["step", "checked@7"], good)).err).toContain("has no version 7");
   expect(t.server.store.scene(id, 1)!.count).toBe(0);
 });
 

@@ -93,6 +93,17 @@ test("a turn by hand frees the camera, new steps leave it, and it can be given b
   await rest(page, 2);
   expect((await picture(page)).equals(mine)).toBe(true);
 
+  // its words stand as high as those of the button beside it
+  const middleOf = (name: string) =>
+    page
+      .locator("artifact-viewer-x button-x", { hasText: name })
+      .getByText(name)
+      .evaluate((words) => {
+        const { top, bottom } = words.getBoundingClientRect();
+        return (top + bottom) / 2;
+      });
+  expect(await middleOf("Agent's camera")).toBeCloseTo(await middleOf("Comment"), 0);
+
   await button.click();
   await expect.poll(() => view(page, "cameraFree")).toBe(false);
   await rest(page, 2);

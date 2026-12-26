@@ -241,7 +241,7 @@ test("says why a comment or a wait is refused", async () => {
     [await say(comment("Hi", { step: 2 })), "not-found", "version 1 with a step 2"],
     [await say(comment("Hi", { version: 9 })), "not-found", "version 9"],
     [await say(comment("Hi"), { key: "short" }), "bad-message", '"key"'],
-    [await say(comment("Hi"), { id: "demo/s/none" }), "not-found", "no scene demo/s/none"],
+    [await say(comment("Hi"), { id: "demo/s/none" }), "not-found", 'no scene "none"'],
     [
       await send(a, { type: "comment", id: ID, key: "a-good-key", comment: comment("Hi") }),
       "not-allowed",
