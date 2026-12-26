@@ -33,6 +33,18 @@ export interface Answer {
 
 type Asking = { page: Page; done(answer: Answer | Refused): void };
 
+/** Why an answer is not to the question, as from a page that is older than the server. */
+function misses(
+  { at, revision }: Omit<AskPageMessage, "ref">,
+  { report }: Answer
+): Refused | undefined {
+  const isWhole =
+    (at === undefined || ("at" in report && report.at === at)) && report.revision === revision;
+  return isWhole
+    ? undefined
+    : new Refused("failed", "The open page is older than the viewer. Ask the user to reload it.");
+}
+
 /** The questions that pages have been asked and have not answered. */
 export class Asks {
   private readonly open = new Map<string, Asking>();
@@ -79,11 +91,12 @@ export class Asks {
         const done = (answer: Answer | Refused) => {
           this.open.delete(ref);
           refs.delete(ref);
-          if (answer instanceof Refused) {
-            reason = answer;
+          const wrong = answer instanceof Refused ? answer : misses(question, answer);
+          if (wrong) {
+            reason = wrong;
             askNext();
           } else {
-            end(() => resolve(answer));
+            end(() => resolve(answer as Answer));
           }
         };
         this.open.set(ref, { page, done });
@@ -142,7 +155,7 @@ export function readQuestion(
   comment?: SceneComment
 ): Omit<AskPageMessage, "type" | "ref" | "id" | "version"> {
   const usual = comment ? sizeOf(comment) : { width: 1280, height: 800 };
-  const { what, width = usual.width, height = usual.height, notes = true } = message;
+  const { what, width = usual.width, height = usual.height, notes = true, at } = message;
   const step = comment?.step ?? message.step ?? steps;
   if (what !== "shot" && what !== "inspect") {
     throw new Refused("bad-message", '"what" must be "shot" or "inspect".');
@@ -162,6 +175,14 @@ export function readQuestion(
   if (typeof notes !== "boolean") {
     throw new Refused("bad-message", '"notes" must be true or false.');
   }
+  if (at !== undefined) {
+    if (typeof at !== "number" || !(at >= 0 && at <= 1)) {
+      throw new Refused("bad-message", '"at" must be a number from 0 to 1.');
+    }
+    if (what !== "shot" || comment) {
+      throw new Refused("bad-message", '"at" goes with a shot of a step.');
+    }
+  }
   if (comment) {
     if (what !== "shot" || message.step !== undefined) {
       throw new Refused("bad-message", '"comment" goes with a shot, and not with "step".');
@@ -171,5 +192,13 @@ export function readQuestion(
       throw new Refused("not-found", `${which} of the scene, and not ${message.version}.`);
     }
   }
-  return { what, step, width, height, notes, ...(comment ? { comment } : {}) };
+  return {
+    what,
+    step,
+    width,
+    height,
+    notes,
+    ...(at === undefined ? {} : { at }),
+    ...(comment ? { comment } : {}),
+  };
 }

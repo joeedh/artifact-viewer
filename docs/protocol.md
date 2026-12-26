@@ -48,12 +48,19 @@ steps are kept in order. `skills/show-scene/steps.md` lists what a step may hold
 - `scene-step { ref, name, version, step, expect? }` → `stepped { ref, index }`, counted from 1. `expect`
   is the number the step should get. If the same step has that number already, the answer is the
   same again, so a resend is harmless. Anything else is a `conflict`.
-- `ask { ref, name, version, what: "shot" | "inspect", step?, width?, height?, notes?, comment? }` →
+- `scene-edit { ref, name, version, at, step, expect? }` → `edited { ref, steps, title? }` replaces step `at`. With
+  `remove: true` in place of `step` it takes the step away, and the numbers of those after it go down by one.
+  - `expect` is how many steps the scene has now. If it has another number, that is a `conflict`.
+  - The answer says how many steps there are and the title of the step that went. The same step again changes nothing.
+  - The last step that is left cannot be removed.
+- `ask { ref, name, version, what: "shot" | "inspect", step?, at?, width?, height?, notes?, comment? }` →
   `answer { ref, report, bytes }`, then the PNG's bytes in binary frames for a shot. The reports' types
   are in `src/shared/scene_report.ts`.
   - `comment` is a comment's number. The shot is of its step through its view, with its place marked, and takes the view's
     size unless one is given. It goes with neither `step` nor `inspect`, and only with the version it is about.
-  - The report repeats the number. A page that is too old to know the field leaves it out.
+  - `at`, from 0 to 1, is a moment in the step's transition, as a share of its time. It goes with neither `comment` nor `inspect`.
+  - The report repeats the comment's number and `at`. A page that is too old to know one of them leaves it out, and the
+    server then asks the next page.
 
 **From a page:**
 
@@ -62,7 +69,14 @@ steps are kept in order. `skills/show-scene/steps.md` lists what a step may hold
 - `scene-open { id, version, from, once? }` → `scene-log { id, version, from, steps, total }`, in parts, and
   then `scene-step { id, version, index, step }` for each new step. A step may arrive twice; its index
   tells. With `once` only the log comes.
-- `ask { ref, id, version, what, step, width, height, notes, comment? }` comes from the server, with the whole comment, and the page answers
+- **After an edit** the scene has another `revision`, which is the number of its edits. Left out, it is 0.
+  - `scene-open`, `scene-log`, `scene-step`, `ask`, `thumb`, and `comment` name the revision they are about, and so does a page's
+    report. An artifact's version has `thumbRevision` beside `thumbStep`.
+  - The pages that have the scene open get the whole `scene-log` again. Its first part has `edits`, a list of
+    `{ at, removed? }`, from which a page works out where the step on its screen has gone.
+  - A page that asks from a later step with an old revision gets the log from step 1.
+  - A question is about one revision. If an edit comes before the answer, the server asks once more.
+- `ask { ref, id, version, what, step, at?, width, height, notes, comment? }` comes from the server, with the whole comment, and the page answers
   `answer { ref, report, bytes }` and the bytes, or `answer { ref, error }`.
 
 **Whom the server asks:** visible pages before hidden ones, and among those the ones with the scene open
@@ -74,6 +88,9 @@ from 1, and are only ever added to. The types are in `src/shared/scene_comment.t
 
 - A page sends `comment { ref, id, key, comment }` → `commented { ref, number }`. The same `key` again answers the same number,
   so a resend is harmless. A page sends again when its connection was lost before the answer came.
+- A comment is stored with the step and revision it was written on. Whenever the server gives it out, it works out the
+  step's number now. `changed: true` says that this step, or one before it, was replaced or removed since. The rule is `movedBy` in
+  `src/shared/scene_edits.ts`.
 - A comment's `view` holds the camera's target in the scene's own axes, and its angles in radians.
 - After the `scene-log` a page gets `comments { id, comments, delivered, read, listening }`, then `comment-added { id, comment }`
   and `comment-state { id, delivered, read, listening }` for each change. With `once` it gets none of these.
@@ -88,12 +105,14 @@ from 1, and are only ever added to. The types are in `src/shared/scene_comment.t
 - `artifact scene listen` does all of this. It takes 45 seconds without a ping for a lost connection, and then tries to connect
   for 5 minutes.
 
-**On disk**, a scene's version holds `steps.jsonl`, `assets.jsonl` and `files/<digest>/`. The comments
+**On disk**, a scene's version holds `steps.jsonl`, `edits.jsonl`, `assets.jsonl` and `files/<digest>/`. A line of `edits.jsonl` is
+`{ time, after, at, step }`, or has `removed: true` in place of `step`, where `after` counts the lines that `steps.jsonl` had then. The comments
 are in `comments.jsonl`, beside the versions' folders. The `.jsonl` files are only ever added to.
 
 ## Limits
 
-- A scene: 5,000 steps of at most 256 KB each, 64 MB of steps and 4 GB of files. A picture: 16 to
+- A scene: 5,000 steps of at most 256 KB each, 64 MB of steps and edits, and 4 GB of files. A step can be removed
+  from a full scene. A picture: 16 to
   4,096 pixels a side.
 - Comments: 1,000 a scene, each at most 2,000 characters, and 16 KB with its view.
 - 1 GB per push, 2,000 files, 16 MB per frame.

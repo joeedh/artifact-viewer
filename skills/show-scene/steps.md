@@ -102,6 +102,8 @@ Every field is optional. A field that is not listed here is refused, and the mes
   - `map`: a picture, as `{ "file": "wood.png" }`. The mesh needs UVs.
   - `overlay`: `true`, or a layer from 1 to 3. For decals, patches and lines that lie exactly on a surface. Without it
     they flicker, or do not show at all. A higher layer wins.
+  - `width`: how wide to draw lines, in pixels, from 0.5 to 20. For what the file holds as lines, not for the edges of
+    triangles or a `wireframe`. Without it they are as thin as the screen can draw. Where nothing is a line, `shot` says so.
 
 ## camera
 
@@ -120,7 +122,17 @@ Every field is optional. A field that is not listed here is refused, and the mes
   - Left out, it keeps the side of the camera before.
 - `margin`: from 0.1 to 10, and 1.15 unless given. Larger leaves more room. Below 1 it goes in closer and cuts off the
   edges.
-- To hold the camera still, or go close to one spot, say exactly where: `{ "position": [3, 2, 5], "target": [0, 0, 0], "fov": 32 }`, in the scene's coordinates.
+- To go close to one spot, frame it and say how much round it to show:
+
+  ```json
+  { "camera": { "frame": { "node": "sheet", "face": 1221 }, "radius": 0.2, "from": "front-top" } }
+  ```
+
+  - `frame` takes any of the forms of a note's `at`, below, and `radius` is in the scene's units.
+  - Give a `from` on the side where the spot can be seen. With a small `radius` the camera is so close that it can
+    end up inside the part, or behind another. `shot` says when something covers the spot.
+
+- To hold the camera still, say exactly where: `{ "position": [3, 2, 5], "target": [0, 0, 0], "fov": 32 }`, in the scene's coordinates.
   `inspect` prints the camera in this form.
 - Until a step sets one, the camera frames everything from `front-right-top`.
 
@@ -131,18 +143,22 @@ Every field is optional. A field that is not listed here is refused, and the mes
   "notes": {
     "gap": { "at": { "node": "box/Gear_2", "point": [1.2, 0, 0.4] }, "text": "0.4 mm of overlap" },
     "peak"   : { "at": { "node": "sheet", "vertex": 512 }, "text": "The highest point" },
+    "worst"  : { "at": { "node": "sheet", "face": 1221 }, "text": "The thinnest triangle" },
     "housing": { "at": { "node": "box/Housing" }, "text": "Cast in one piece" },
     "origin" : { "at": { "point": [0, 0, 0] }, "text": "Where the part is held" }
   }
 }
 ```
 
-- `at` is one of the four forms above:
+- `at` is one of the five forms above:
   - `node` and `point`: a point in the node's own coordinates, before it is moved. For a whole model, those of its file.
   - `node` and `vertex`: a vertex by number, from 0.
+  - `node` and `face`: the middle of a triangle by number, from 0, in the order of `indices`. It counts triangles even
+    where a field counts polygons with `faceOf`.
   - `node` alone: its middle.
   - `point` alone: in the scene's coordinates.
-- A note on a node moves with it. A `vertex` also follows new `positions`, and a `point` does not.
+- A note on a node moves with it. A `vertex` or `face` also follows new `positions`, and a `point` does not.
+- A `vertex` or `face` needs an address with one mesh.
 - `text` is plain, at most 280 characters. The viewer places the bubble and draws the arrow.
 - Above 20 notes, or when bubbles do not fit, the rest become numbers with a list.
 - `shot` prints for each note `shown`, `behind` (something at least half opaque covers its point) or `off-screen`.

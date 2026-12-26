@@ -2,6 +2,7 @@ import type { PanZoomTransform } from "path.ux";
 
 import type { VersionInfo } from "../../shared/protocol";
 import type { CommentView } from "../../shared/scene_comment";
+import { movedBy } from "../../shared/scene_edits";
 import { prefersStillness } from "../core/shell";
 import { el } from "../editors/parts";
 import type { SceneFeed } from "../model/scene_feed";
@@ -55,7 +56,9 @@ export class SceneBody implements StageBody, SceneControls, Sitter {
   onchange: () => void = () => {};
 
   readonly world: World;
-  readonly history: History;
+  history: History;
+  /** How many edits the steps in `history` have had. */
+  revision = 0;
   disposed = false;
   private readonly player: Player;
   private readonly notes = new NoteLayer();
@@ -81,15 +84,19 @@ export class SceneBody implements StageBody, SceneControls, Sitter {
   private trimmedAt = -1;
 
   private thumbTimer: ReturnType<typeof setTimeout> | undefined;
-  private thumbStep: number;
+  /** What the newest thumbnail shows. */
+  private thumb: { step: number; revision: number };
 
   constructor(
     version: VersionInfo,
     readonly feed: SceneFeed,
     /** Takes a picture of the newest step, once steps have stopped coming for a while. */
-    private readonly onthumb: (step: number, canvas: HTMLCanvasElement) => void = () => {}
+    private readonly onthumb: (
+      at: { step: number; revision: number },
+      canvas: HTMLCanvasElement
+    ) => void = () => {}
   ) {
-    this.thumbStep = version.thumbStep ?? 0;
+    this.thumb = { step: version.thumbStep ?? 0, revision: version.thumbRevision ?? 0 };
     const up = version.up ?? "y";
     this.history = new History(up);
     this.player = new Player(this.history);
@@ -168,7 +175,9 @@ export class SceneBody implements StageBody, SceneControls, Sitter {
   }
   set stepsWait(wait: boolean) {
     this.player.stepsWait = wait;
-    this.redraw();
+    if (!wait) {
+      this.takeSteps();
+    }
   }
 
   settle(): boolean {
@@ -221,7 +230,14 @@ export class SceneBody implements StageBody, SceneControls, Sitter {
 
   holds(id: string, version: number, step: number) {
     const isIt = this.feed.id === id && this.feed.version === version;
-    return isIt && this.opened && this.steps >= step && this.width > 0;
+    // comments have the numbers of the steps after the last edit, which may be waiting
+    return (
+      isIt &&
+      this.revision === this.feed.revision &&
+      this.opened &&
+      this.steps >= step &&
+      this.width > 0
+    );
   }
 
   lookThrough(step: number, view: CommentView) {
@@ -333,6 +349,12 @@ export class SceneBody implements StageBody, SceneControls, Sitter {
   }
 
   private takeSteps() {
+    if (this.revision !== this.feed.revision) {
+      if (this.stepsWait) {
+        return;
+      }
+      this.takeEdits();
+    }
     for (const step of this.feed.steps.slice(this.history.count)) {
       this.history.add(step);
     }
@@ -344,9 +366,21 @@ export class SceneBody implements StageBody, SceneControls, Sitter {
     this.changed();
   }
 
+  private takeEdits() {
+    const { edits, revision, steps } = this.feed;
+    const history = new History(this.history.up);
+    steps.forEach((step) => history.add(step));
+    this.player.retell(history, movedBy(this.step, edits.slice(this.revision)));
+    this.history = history;
+    this.revision = revision;
+    this.looks.clear();
+    this.trimmedAt = -1;
+  }
+
   private planThumb() {
     clearTimeout(this.thumbTimer);
-    if (this.opened && this.thumbStep < this.steps) {
+    const { step, revision } = this.thumb;
+    if (this.opened && (revision !== this.revision || step < this.steps)) {
       this.thumbTimer = setTimeout(() => this.makeThumb(), THUMB_WAIT);
     }
   }
@@ -359,8 +393,8 @@ export class SceneBody implements StageBody, SceneControls, Sitter {
     }
     const { canvas } = photograph(this.world, state, THUMB_SIZE);
     this.restore();
-    this.thumbStep = this.steps;
-    this.onthumb(this.steps, canvas);
+    this.thumb = { step: this.steps, revision: this.revision };
+    this.onthumb(this.thumb, canvas);
   }
 
   private fitRenderer() {

@@ -122,6 +122,16 @@ export class MeshPart implements Part<ShapeLook> {
     return vertex;
   }
 
+  /** The middle of a triangle in the mesh's own coordinates, by its number in the mesh as given. */
+  middleOf(face: number): THREE.Vector3 {
+    const { index } = this.given;
+    const middle = new THREE.Vector3();
+    for (const corner of [0, 1, 2].map((k) => face * 3 + k)) {
+      middle.add(this.vertexAt(index ? index.getX(corner) : corner));
+    }
+    return middle.divideScalar(3);
+  }
+
   dispose() {
     this.moving?.dispose();
     this.lines?.dispose();

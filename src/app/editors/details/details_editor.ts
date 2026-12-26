@@ -96,7 +96,9 @@ viewer.DetailsEditor {
     const artifact = view.current;
     const version = view.currentVersion;
     const { comments } = state;
-    const fates = comments.on(artifact?.id).map((comment) => comments.fateOf(comment));
+    const fates = comments
+      .on(artifact?.id)
+      .map((comment) => `${comment.step} ${comment.changed} ${comments.fateOf(comment)}`);
     const key = version
       ? [version.token, view.versions.length, version.steps, ...fates].join("\n")
       : "";
@@ -196,9 +198,11 @@ function commentList(comments: SceneComments, { id }: Artifact, open: VersionInf
   return [el("h3", "", "Comments"), list];
 }
 
-function aboutOf({ number, version, step, time }: SceneComment, open: VersionInfo, fate: string) {
+function aboutOf(comment: SceneComment, open: VersionInfo, fate: string) {
+  const { number, version, step, time, changed } = comment;
   const where = version === open.version ? "" : ` of version ${version}`;
-  return `${number}. Step ${step}${where}, ${ago(time)}. ${fate}.`;
+  const since = changed ? ", changed since" : "";
+  return `${number}. Step ${step}${where}${since}, ${ago(time)}. ${fate}.`;
 }
 
 function fileList(version: VersionInfo) {

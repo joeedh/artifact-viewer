@@ -44,7 +44,10 @@ type Waiting = { done(message: Received): void; failed(error: Error): void };
 export class RefusedByViewer extends Error {}
 
 /** What to draw, where it is not the newest step at 1280 by 800 with its notes. */
-export type ShotOptions = Pick<AskMessage, "step" | "width" | "height" | "notes" | "comment">;
+export type ShotOptions = Pick<
+  AskMessage,
+  "step" | "at" | "width" | "height" | "notes" | "comment"
+>;
 
 // a message that expects an answer, still without its ref
 type Unsent<M> = M extends { ref: string } ? Omit<M, "ref"> : never;
@@ -129,8 +132,30 @@ export class ViewerClient {
   }
 
   /**
+   * Puts `step` in the place of step number `at`, or takes that step away where there is none. With
+   * `expect` it is refused unless the scene has that many steps. Answers how many it has after, and
+   * the title of the step that went.
+   */
+  async editStep(
+    scene: SceneRef,
+    at: number,
+    step?: SceneStep,
+    expect?: number
+  ): Promise<{ steps: number; title?: string }> {
+    const { steps, title } = await this.ask("edited", {
+      type: "scene-edit",
+      ...scene,
+      at,
+      ...(step === undefined ? { remove: true } : { step }),
+      ...(expect === undefined ? {} : { expect }),
+    });
+    return { steps, ...(title === undefined ? {} : { title }) };
+  }
+
+  /**
    * Has a page of the viewer draw a scene as a PNG, through the agent's camera. With `comment` it is
-   * the view that the person wrote that comment in, with its place marked.
+   * the view that the person wrote that comment in, with its place marked. With `at`, from 0 to 1, it is
+   * that much of the way through the step's transition.
    */
   async shot(
     scene: SceneRef,
@@ -149,6 +174,11 @@ export class ViewerClient {
     if (options.comment !== undefined && (report as ShotReport).comment !== options.comment) {
       throw new Error(
         "This viewer is too old to show what a comment is about. Ask the user to close it and start it again."
+      );
+    }
+    if (options.at !== undefined && (report as ShotReport).at !== options.at) {
+      throw new Error(
+        "This viewer is too old to show a step partway. Ask the user to close it and start it again."
       );
     }
     return { png: data, report: report as ShotReport };

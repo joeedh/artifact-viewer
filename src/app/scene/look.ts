@@ -25,6 +25,8 @@ export interface MaterialLook {
   readonly unlit: boolean;
   /** 0 is no overlay. */
   readonly overlay: number;
+  /** How wide its lines are, in pixels, or undefined for the thinnest that the screen can draw. */
+  readonly width: number | undefined;
   /** The asset drawn on the surface, or undefined for the file's own. */
   readonly map: string | undefined;
   /** Whether it is drawn as metal or dielectric, which an older file's material is not. */
@@ -42,7 +44,7 @@ export interface RenderLook {
   readonly keyStrength: number;
 }
 
-/** The point a note points at. */
+/** The point a note points at, or a camera frames. */
 export interface NoteAnchor {
   /** Where it is in the drawing as it was last drawn. */
   now(): Vec3;
@@ -83,6 +85,8 @@ export interface Look {
   readonly tints: readonly TintNote[];
   readonly render: RenderLook;
   readonly orbit: Orbit;
+  /** What the camera frames, where that is one spot. */
+  readonly spot?: NoteAnchor;
   readonly notes: ReadonlyMap<string, NoteLook>;
   /** What the scene asks for and cannot have, in words. */
   readonly problems: readonly string[];
@@ -123,6 +127,7 @@ function mixMaterial(a: MaterialLook, b: MaterialLook, t: number): MaterialLook 
     opacity  : lerp(a.opacity, b.opacity, t),
     metalness: lerp(a.metalness, b.metalness, t),
     roughness: lerp(a.roughness, b.roughness, t),
+    width    : a.width === b.width ? b.width : lerp(a.width ?? 1, b.width ?? 1, t),
     physical : a.physical || b.physical,
   };
 }

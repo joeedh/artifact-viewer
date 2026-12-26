@@ -23,7 +23,7 @@ export interface Surroundings {
   middleOf(object: THREE.Object3D): Vec3 | undefined;
 }
 
-/** Finds what a note points at in the drawing as it is now, or answers why it cannot, in words. */
+/** Finds what a note points at, or a camera frames, in the drawing as it is now, or answers why it cannot, in words. */
 export function anchorOf(pin: Pin, around: Surroundings): NoteAnchor | string | undefined {
   if (!("node" in pin)) {
     const point = toDrawing(pin.point, around.up);
@@ -37,18 +37,21 @@ export function anchorOf(pin: Pin, around: Surroundings): NoteAnchor | string | 
   if (!part) {
     return undefined;
   }
-  if ("vertex" in pin) {
-    const drawn = drawnIn(part.object);
+  if ("vertex" in pin || "face" in pin) {
+    const [what, number] = "vertex" in pin ? ["vertex", pin.vertex] : ["face", pin.face];
+    // a node with one mesh of its own names that one, whatever the nodes in it draw
+    const drawn = part.drawn.length === 1 ? part.drawn : drawnIn(part.object);
     if (drawn.length !== 1) {
-      return `A note can name a vertex of one mesh, and "${pin.node}" has ${drawn.length}.`;
+      return `A ${what} has to be of one mesh, and "${pin.node}" has ${drawn.length}.`;
     }
     const [object] = drawn;
     const mesh = around.meshOf(object)!;
-    const { count } = mesh.given.attributes.position;
-    if (pin.vertex >= count) {
-      return `There is no vertex ${pin.vertex} in "${pin.node}", which has ${count}.`;
+    const count = what === "vertex" ? mesh.given.attributes.position.count : mesh.triangles;
+    if (number >= count) {
+      return `There is no ${what} ${number} in "${pin.node}", which has ${count}.`;
     }
-    return fixed(object, mesh.vertexAt(pin.vertex).toArray() as Vec3, part, around);
+    const place = what === "vertex" ? mesh.vertexAt(number) : mesh.middleOf(number);
+    return fixed(object, place.toArray() as Vec3, part, around);
   }
   if (pin.point) {
     return fixed(part.inside, pin.point, part, around);

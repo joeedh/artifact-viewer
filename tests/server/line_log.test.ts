@@ -58,3 +58,17 @@ test("will not go on with a file that has lost lines", async () => {
   await truncate(path, 0);
   await expect(log.append("2")).rejects.toThrow("lost some of its end");
 });
+
+test("keeps the first lines and cuts off the rest", async () => {
+  const log = await LineLog.open(path);
+  for (const line of ['"é"', "2", "3"]) {
+    await log.append(line);
+  }
+  await log.sync();
+  await log.keep(1);
+  expect(await readFile(path, "utf8")).toBe('"é"\n');
+  await log.append("4");
+  expect(await log.read()).toEqual(['"é"', "4"]);
+  await log.keep(0);
+  expect([log.count, log.bytes, await log.read()]).toEqual([0, 0, []]);
+});

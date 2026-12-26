@@ -100,7 +100,7 @@ test("tells a scene from the command line, with the files its steps name", async
   expect((await scene(["step", "gear-fix@1"], input)).out).toBe("Step 1: The gears\nStep 2\n");
 
   const stored = t.server.store.scene("demo/abcdefgh/gear-fix", 1)!;
-  const [first, second] = await stored.read(1);
+  const [first, second] = (await stored.read()).steps;
   expect(first.models!.b).toEqual({ asset: stored.info.files[0].path, up: "z" });
   expect(second).toEqual(steps[1]);
   expect(stored.info.files).toHaveLength(1);
@@ -108,6 +108,51 @@ test("tells a scene from the command line, with the files its steps name", async
   const again = await scene(["step", "gear-fix@1", "--expect", "1", "--json"], input);
   expect(again.out).toBe('{"step":1}\n{"step":2}\n');
   expect(stored.count).toBe(2);
+});
+
+test("replaces and removes a step, and says what is left", async () => {
+  await writeFile(join(work.dir, "part.ply"), "ply");
+  await scene(["new", "edited"]);
+  await scene(["step", "edited@1"], '{"title":"One"}\n{"title":"Two"}\n{"title":"Three"}');
+  const better = '{"title":"Better","models":{"part":{"file":"part.ply"}}}';
+  const replaced = await scene(["replace", "edited@1", "--step", "2"], better);
+  expect(replaced).toEqual({
+    code: 0,
+    out : "Replaced step 2 (Two). The scene has 3 steps.\n",
+    err : "",
+  });
+  const stored = t.server.store.scene("demo/abcdefgh/edited", 1)!;
+  const { steps } = await stored.read();
+  expect(steps[1].models?.part).toMatchObject({
+    asset: expect.stringMatching(/^[0-9a-f]{32}\/part\.ply$/) as string,
+  });
+
+  const remove = ["remove", "edited@1", "--step", "1", "--expect", "3"];
+  expect((await scene(remove)).out).toBe("Removed step 1 (One). The scene has 2 steps.\n");
+  const twice = await scene(remove);
+  expect([twice.code, twice.out]).toEqual([1, ""]);
+  expect(twice.err).toContain("The scene has 2 steps now, not 3.");
+  const last = await scene(["remove", "edited@1", "--step", "2", "--json"]);
+  expect(JSON.parse(last.out)).toEqual({ steps: 1, title: "Three" });
+
+  const wrong: [string[], string, string][] = [
+    [["replace", "edited@1"], better, "--step"],
+    [["remove", "edited@1"], "", "--step"],
+    [["remove", "edited@1", "--step", "0"], "", "--step"],
+    [["replace", "edited@1", "--step", "1"], "", "no steps on standard input"],
+    [["replace", "edited@1", "--step", "1"], "[]", "one step"],
+    [["replace", "edited@1", "--step", "1"], '{"title":"a"}\n{"title":"b"}', "one step"],
+    [["replace", "edited@1", "--step", "1"], '{"colour":1}', "colour is not a field here"],
+    [["shot", "edited@1", "-o", "x.png", "--at", "1.5"], "", "--at"],
+    [["shot", "edited@1", "-o", "x.png", "--at", "0.5", "--comment", "1"], "", "--at"],
+    [["inspect", "edited@1", "--at", "0.5"], "", "at"],
+  ];
+  const results = await Promise.all(wrong.map(([args, input]) => scene(args, input)));
+  results.forEach(({ code, err }, i) => {
+    expect([wrong[i][0], code]).toEqual([wrong[i][0], 1]);
+    expect(err).toContain(wrong[i][2]);
+  });
+  expect(stored.revision).toBe(3);
 });
 
 test("listens until the user comments, and says how to go on", async () => {

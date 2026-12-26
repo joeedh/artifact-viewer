@@ -4,6 +4,7 @@ import type { Vec3 } from "../../shared/scene";
 import type { MaterialLook, Part } from "./look";
 import { Paint } from "./paint";
 import type { ShapeLook } from "./shape";
+import { WideLines } from "./wide_lines";
 
 type AnyMaterial = THREE.Material & {
   color?: THREE.Color;
@@ -23,6 +24,7 @@ export class Surface implements Part<MaterialLook> {
   readonly base: MaterialLook;
   private readonly own: AnyMaterial;
   private made: { style: Style; material: AnyMaterial; paint: Paint } | undefined;
+  private wide: WideLines | undefined;
   private shown: MaterialLook;
   private shownShape: ShapeLook | undefined;
 
@@ -47,6 +49,7 @@ export class Surface implements Part<MaterialLook> {
       wireframe: this.own.wireframe ?? false,
       unlit    : false,
       overlay  : 0,
+      width    : undefined,
       map      : undefined,
       physical : false,
     };
@@ -69,6 +72,7 @@ export class Surface implements Part<MaterialLook> {
       hasNewColors ||
       (this.own.vertexColors && (!shape || "color" in shape.shape.given.attributes));
     if (look === this.base && !tint && vertexColors === this.own.vertexColors) {
+      this.wide?.hide();
       this.put(this.own);
       return;
     }
@@ -115,10 +119,20 @@ export class Surface implements Part<MaterialLook> {
     material.polygonOffset = filled && look.overlay > 0;
     material.polygonOffsetFactor = material.polygonOffsetUnits = -look.overlay;
     paint.setLayer(filled ? 0 : look.overlay);
+
+    const isWide = this.mesh instanceof THREE.Line && look.width !== undefined;
+    material.visible = this.own.visible && !isWide;
+    if (isWide && this.own.visible) {
+      this.wide ??= new WideLines(this.mesh as THREE.Line, this.place);
+      this.wide.show(material, look.width!, look.overlay, tint, shape?.from !== undefined);
+    } else {
+      this.wide?.hide();
+    }
   }
 
   dispose() {
     this.put(this.own);
+    this.wide?.dispose();
     this.made?.paint.dispose();
   }
 

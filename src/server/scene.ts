@@ -4,18 +4,32 @@ import { join } from "node:path";
 import type { FileInfo, VersionInfo } from "../shared/protocol";
 import { MAX_ASSETS, MAX_LOG, MAX_STEP, MAX_STEPS, refsIn, type SceneStep } from "../shared/scene";
 import { BadStep, checkStep } from "../shared/scene_check";
+import { movedBy, withEdits, type Edit, type EditMark } from "../shared/scene_edits";
 import { moveInto } from "./disk";
 import type { Incoming, Upload } from "./incoming";
 import { LineLog } from "./line_log";
 import { Refused } from "./refused";
 
 const DIGEST_LENGTH = 32;
-const THUMB = /^thumb-(\d+)\.webp$/;
+const THUMB = /^thumb-(\d+)(?:-(\d+))?\.webp$/;
 
 type StepLine = { time: number; step: SceneStep };
+type EditLine = { time: number } & Edit<SceneStep>;
 type AssetLine = { digest: string; files: FileInfo[] };
 
-/** One version of a scene on disk: its steps, and the files they use. Both only grow. */
+/** What to do to a step that is there. */
+export type Change = { step: unknown } | { remove: true };
+
+/** The step a thumbnail shows, and how many edits the scene had then. */
+type ThumbMark = { step: number; revision: number };
+
+const isNewer = (a: ThumbMark, b: ThumbMark) =>
+  a.revision > b.revision || (a.revision === b.revision && a.step > b.step);
+
+/**
+ * One version of a scene on disk: its steps, what was changed in them later, and the files they use. All
+ * three only grow.
+ */
 export class Scene {
   private readonly paths = new Set<string>();
   private readonly digests = new Set<string>();
@@ -26,40 +40,88 @@ export class Scene {
     /** The version as viewers see it, which this keeps up to date. */
     readonly info: VersionInfo,
     private readonly steps: LineLog,
+    private readonly editLog: LineLog,
+    /** Every edit without the step it puts in. */
+    private readonly marks: Omit<Edit<never>, "step">[],
     private readonly assets: LineLog,
     private readonly nextTime: () => number
   ) {}
 
   static async open(dir: string, info: VersionInfo, nextTime: () => number): Promise<Scene> {
-    const [steps, assets] = await Promise.all([
+    const [steps, editLog, assets] = await Promise.all([
       LineLog.open(join(dir, "steps.jsonl")),
+      LineLog.open(join(dir, "edits.jsonl")),
       LineLog.open(join(dir, "assets.jsonl")),
     ]);
-    const scene = new Scene(dir, info, steps, assets, nextTime);
+    let edits = (await editLog.read()).map((line) => JSON.parse(line) as EditLine);
+    // should steps be lost all the same, an edit made after them would hit another step
+    const lost = edits.findIndex(({ after }) => after > steps.count);
+    if (lost >= 0) {
+      await editLog.keep(lost);
+      edits = edits.slice(0, lost);
+    }
+    const scene = new Scene(dir, info, steps, editLog, edits.map(markOf), assets, nextTime);
     info.files = [];
     info.bytes = 0;
     for (const line of await assets.read()) {
       scene.list(JSON.parse(line) as AssetLine);
     }
-    info.steps = steps.count;
-    const thumbs = (await readdir(dir)).map((name) => Number(THUMB.exec(name)?.[1] ?? 0));
-    info.thumbStep = Math.max(...thumbs) || undefined;
-    info.thumb = info.thumbStep !== undefined;
+    info.steps = scene.count;
+    let best: ThumbMark | undefined;
+    for (const name of await readdir(dir)) {
+      const [, step, revision = 0] = THUMB.exec(name) ?? [];
+      const mark = { step: Number(step), revision: Number(revision) };
+      if (step === undefined) {
+        continue;
+      }
+      if (mark.revision > scene.revision) {
+        // of an edit that was lost, whose number the next one takes
+        await rm(join(dir, name), { force: true });
+      } else if (!best || isNewer(mark, best)) {
+        best = mark;
+      }
+    }
+    scene.markThumb(best);
     if (steps.last !== undefined) {
-      info.time = (JSON.parse(steps.last) as StepLine).time;
+      const { time } = JSON.parse(steps.last) as StepLine;
+      info.time = Math.max(time, edits.at(-1)?.time ?? 0);
     }
     return scene;
   }
 
   /** How many steps there are. The first is number 1. */
   get count() {
-    return this.steps.count;
+    return this.countAt(this.steps.count, this.revision);
   }
 
-  /** The steps from number `from` to the last. */
-  async read(from: number): Promise<SceneStep[]> {
-    const lines = await this.steps.read();
-    return lines.slice(from - 1).map((line) => (JSON.parse(line) as StepLine).step);
+  /** How many edits have been made. */
+  get revision() {
+    return this.marks.length;
+  }
+
+  /** What the edits did, the oldest first. */
+  get edits(): EditMark[] {
+    return this.marks.map(({ at, removed }) => (removed ? { at, removed } : { at }));
+  }
+
+  /** How many steps there were at most while the scene had `revision` edits, if it ever had. */
+  stepsAt(revision: number): number | undefined {
+    const added = revision === this.revision ? this.steps.count : this.marks[revision]?.after;
+    return added === undefined ? undefined : this.countAt(added, revision);
+  }
+
+  /** Where the step that had a number at `revision` is now, and whether what it shows has changed. */
+  placeOf(step: number, revision: number) {
+    return movedBy(step, this.marks.slice(revision));
+  }
+
+  /** Every step as it is at one moment, and how many edits had been made then. */
+  async read(): Promise<{ steps: SceneStep[]; revision: number }> {
+    // both take the length of their file before they wait
+    const [lines, editLines] = await Promise.all([this.steps.read(), this.editLog.read()]);
+    const added = lines.map((line) => (JSON.parse(line) as StepLine).step);
+    const edits = editLines.map((line) => JSON.parse(line) as EditLine);
+    return { steps: withEdits(added, edits), revision: edits.length };
   }
 
   /**
@@ -69,9 +131,9 @@ export class Scene {
   append(step: unknown, expect?: number): Promise<{ index: number; added: boolean }> {
     return this.queued(async () => {
       this.check(step);
-      const index = this.steps.count + 1;
+      const index = this.count + 1;
       if (expect !== undefined && expect !== index) {
-        const [stored] = expect < index ? await this.read(expect) : [];
+        const stored = expect < index ? (await this.read()).steps[expect - 1] : undefined;
         if (stored && JSON.stringify(stored) === JSON.stringify(step)) {
           return { index: expect, added: false };
         }
@@ -79,7 +141,7 @@ export class Scene {
       }
       const time = this.nextTime();
       const line = JSON.stringify({ time, step } satisfies StepLine);
-      if (index > MAX_STEPS || this.steps.bytes + Buffer.byteLength(line) >= MAX_LOG) {
+      if (index > MAX_STEPS || !this.hasRoom(line)) {
         throw new Refused("too-large", "This scene is full. Start a new version of it.");
       }
       await this.steps.append(line);
@@ -89,25 +151,79 @@ export class Scene {
     });
   }
 
-  get thumbPath(): string | undefined {
-    const { thumbStep } = this.info;
-    return thumbStep === undefined ? undefined : this.thumbOf(thumbStep);
+  /**
+   * Replaces or removes the step with number `at`. With `expect` it is refused unless the scene has that
+   * many steps, so that a removal sent twice does not take two. Answers the step that was there, and
+   * whether anything has changed.
+   */
+  edit(
+    at: number,
+    change: Change,
+    expect?: number
+  ): Promise<{ before: SceneStep; changed: boolean }> {
+    return this.queued(async () => {
+      const { count } = this;
+      if (expect !== undefined && expect !== count) {
+        throw new Refused("conflict", `The scene has ${count} steps now, not ${expect}.`);
+      }
+      if (!Number.isSafeInteger(at) || at < 1 || at > count) {
+        throw new Refused("not-found", `There is no step ${at}. The scene has ${count}.`);
+      }
+      const before = (await this.read()).steps[at - 1];
+      const edit: Edit<SceneStep> = { after: this.steps.count, at };
+      if ("remove" in change) {
+        if (count === 1) {
+          throw new Refused("conflict", "This is the scene's only step. Replace it instead.");
+        }
+        edit.removed = true;
+      } else {
+        this.check(change.step);
+        if (JSON.stringify(before) === JSON.stringify(change.step)) {
+          return { before, changed: false };
+        }
+        edit.step = change.step;
+      }
+      const time = this.nextTime();
+      const line = JSON.stringify({ time, ...edit } satisfies EditLine);
+      if (!edit.removed && !this.hasRoom(line)) {
+        throw new Refused("too-large", "This scene is full. Start a new version of it.");
+      }
+      // or a loss of power could keep the edit and lose the steps it counts
+      await this.steps.sync();
+      await this.editLog.append(line);
+      this.marks.push(markOf(edit));
+      this.info.steps = this.count;
+      this.info.time = time;
+      return { before, changed: true };
+    });
   }
 
-  /** Keeps a thumbnail of a step in place of one of an earlier step. Answers whether it did. */
-  saveThumb(step: number, data: Buffer): Promise<boolean> {
+  get thumbPath(): string | undefined {
+    const { thumbStep: step, thumbRevision: revision = 0 } = this.info;
+    return step === undefined ? undefined : this.thumbOf({ step, revision });
+  }
+
+  /**
+   * Keeps a thumbnail of a step in place of one of an earlier step, or from before an edit. Answers
+   * whether it did.
+   */
+  saveThumb(step: number, data: Buffer, revision = 0): Promise<boolean> {
     return this.queued(async () => {
-      const before = this.info.thumbStep ?? 0;
-      if (!Number.isSafeInteger(step) || step <= before || step > this.steps.count) {
+      const { thumbStep = 0, thumbRevision = 0 } = this.info;
+      const [mark, before] = [
+        { step, revision },
+        { step: thumbStep, revision: thumbRevision },
+      ];
+      const isReal = Number.isSafeInteger(step) && step > 0 && step <= this.count;
+      if (!isReal || revision !== this.revision || !isNewer(mark, before)) {
         return false;
       }
       // under another name until it is whole, since the next start trusts what it finds
       const partial = join(this.dir, "thumb.part");
       await writeFile(partial, data);
-      await rename(partial, this.thumbOf(step));
-      this.info.thumbStep = step;
-      this.info.thumb = true;
-      if (before > 0) {
+      await rename(partial, this.thumbOf(mark));
+      this.markThumb(mark);
+      if (before.step > 0) {
         await rm(this.thumbOf(before), { force: true });
       }
       return true;
@@ -141,8 +257,22 @@ export class Scene {
     });
   }
 
-  private thumbOf(step: number) {
-    return join(this.dir, `thumb-${step}.webp`);
+  private countAt(added: number, revision: number) {
+    return added - this.marks.slice(0, revision).filter(({ removed }) => removed).length;
+  }
+
+  private hasRoom(line: string) {
+    return this.steps.bytes + this.editLog.bytes + Buffer.byteLength(line) < MAX_LOG;
+  }
+
+  private markThumb(mark: ThumbMark | undefined) {
+    this.info.thumbStep = mark?.step;
+    this.info.thumbRevision = mark?.revision || undefined;
+    this.info.thumb = mark !== undefined;
+  }
+
+  private thumbOf({ step, revision }: ThumbMark) {
+    return join(this.dir, `thumb-${step}${revision > 0 ? `-${revision}` : ""}.webp`);
   }
 
   private check(step: unknown): asserts step is SceneStep {
@@ -178,4 +308,8 @@ export class Scene {
     this.queue = run.catch(() => {});
     return run;
   }
+}
+
+function markOf({ after, at, removed }: Edit<SceneStep>) {
+  return removed ? { after, at, removed } : { after, at };
 }

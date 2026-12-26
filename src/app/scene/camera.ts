@@ -196,6 +196,19 @@ export function frame(
   return { target, yaw, pitch, distance: distance || 1, fov: DEFAULT_FOV };
 }
 
+/** A camera that stands on the given side and shows a ball round `target`. */
+export function frameSpot(
+  target: Vec3,
+  radius: number,
+  direction: Direction,
+  margin = DEFAULT_MARGIN
+): Orbit {
+  const [yaw, pitch] = [direction[0] * DEGREE, direction[1] * DEGREE];
+  // the angle of view is across the shorter side, so a ball that fits it fits the other
+  const distance = (margin * radius) / Math.sin((DEFAULT_FOV / 2) * DEGREE);
+  return { target, yaw, pitch, distance, fov: DEFAULT_FOV };
+}
+
 export const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 
 // by ratio, so that a move in looks as fast as the same move out

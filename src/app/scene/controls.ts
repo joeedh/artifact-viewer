@@ -19,6 +19,8 @@ export interface SceneControls {
   /** The step on screen, from 1, or 0 before the first. */
   readonly step: number;
   readonly steps: number;
+  /** How many edits the steps shown have had. Later ones wait while `stepsWait` is set. */
+  readonly revision: number;
   readonly title: string;
   readonly playing: boolean;
   /** Whether it follows new steps as they come. */
@@ -50,7 +52,7 @@ export interface SceneControls {
    */
   lookThrough(step: number, view: CommentView): Offset;
 
-  /** While true, steps that come wait to be shown. */
+  /** While true, steps that come and edits wait to be shown. */
   stepsWait: boolean;
   /** Ends any move at once, so that the picture is of one step. Answers whether its files are here. */
   settle(): boolean;

@@ -5,7 +5,7 @@ import { parseArgs } from "node:util";
 import { refsIn, type AssetRef, type SceneStep } from "../shared/scene";
 import { BadStep, checkStep } from "../shared/scene_check";
 import { makeBundle, type Bundle } from "./bundle";
-import type { SceneRef } from "./client";
+import type { SceneRef, ViewerClient } from "./client";
 import { connect, readUp, UserError, WHERE } from "./find_viewer";
 import { listen, nextCommand } from "./listen";
 
@@ -13,6 +13,10 @@ export const SCENE_HELP = `Show something in 3D, one step at a time.
 
   artifact scene new <name>             start a scene; prints its name and version
   artifact scene step <name>@<version>  add the steps on standard input, one JSON object a line
+  artifact scene replace <name>@<version> --step <number>
+                                        put the step on standard input in the place of that one
+  artifact scene remove <name>@<version> --step <number>
+                                        take a step away; those after it go down by one
   artifact scene shot <name>@<version> -o <file.png>
                                         save a picture; prints what became of each note, and
                                         what the scene asks for and cannot have
@@ -29,10 +33,16 @@ Options for new:
 Options for step:
   --expect <number>  the number the first step should get, which makes sending again harmless
 
+Options for replace and remove:
+  --step <number>    the step to change
+  --expect <number>  how many steps the scene has now. A removal sent twice is then refused, and does
+                     not take away another step
+
 Options for shot:
   -o, --out <file>   where to save the picture, a PNG
   --size <w>x<h>     in pixels; default 1280x800, at most 4096 a side
   --no-notes         leave the notes out
+  --at <0 to 1>      a moment of the step's transition, as a share of its time; default 1, the end
   --comment <number> what the user saw as they wrote a comment, with its place marked. It has the
                      comment's step, and the size of their view
 
@@ -48,7 +58,7 @@ Listen prints JSON: "comments", and in "then" the command to run once you have r
 comes again, marked "again", until that command says it was read. Run it in the background. If the
 viewer restarts it goes on, and it gives up after 5 minutes without one.
 
-All take --project, --session, --url and --key, as push does. New and step also take --json, and
+All take --project, --session, --url and --key, as push does. New, step, replace and remove also take --json, and
 shot and inspect always print JSON. Those two need a page of the viewer to be open somewhere,
 though it may be minimised or showing something else.
 
@@ -158,8 +168,25 @@ async function addSteps(args: string[]) {
     throw new UserError("--expect is the number of a step, from 1.");
   }
 
-  // everything is checked and every file found first, so that a mistake sends nothing
   const steps = readSteps(await readAll(process.stdin));
+  await sendSteps(values, scene, steps, async (client, ready, i) => {
+    const expect = values.expect === undefined ? undefined : Number(values.expect) + i;
+    const index = await client.addStep(scene, ready, expect);
+    const title = ready.title === undefined ? "" : `: ${ready.title}`;
+    console.log(values.json ? JSON.stringify({ step: index }) : `Step ${index}${title}`);
+  });
+}
+
+/**
+ * Checks steps, uploads the files they name, and hands on each in turn. Everything is checked and every
+ * file found first, so that a mistake sends nothing.
+ */
+async function sendSteps(
+  where: Parameters<typeof connect>[0],
+  scene: SceneRef,
+  steps: unknown[],
+  send: (client: ViewerClient, step: SceneStep, i: number) => Promise<void>
+) {
   steps.forEach((step, i) => {
     try {
       checkStep(withAssets(step, () => UNSENT));
@@ -174,7 +201,7 @@ async function addSteps(args: string[]) {
     }
   }
 
-  const client = await connect(values);
+  const client = await connect(where);
   try {
     const assets = new Map<string, AssetRef>();
     for (const [file, bundle] of bundles) {
@@ -182,12 +209,53 @@ async function addSteps(args: string[]) {
       bundle.warnings.forEach((warning) => console.error(`Warning: ${warning}`));
     }
     for (const [i, step] of steps.entries()) {
-      const ready = withAssets(step, (file) => assets.get(file)!) as SceneStep;
-      const expect = values.expect === undefined ? undefined : Number(values.expect) + i;
-      const index = await client.addStep(scene, ready, expect);
-      const title = ready.title === undefined ? "" : `: ${ready.title}`;
-      console.log(values.json ? JSON.stringify({ step: index }) : `Step ${index}${title}`);
+      await send(client, withAssets(step, (file) => assets.get(file)!) as SceneStep, i);
     }
+  } finally {
+    client.close();
+  }
+}
+
+/** Replaces a step with the one on standard input, or removes it. */
+async function editStep(args: string[], remove: boolean) {
+  const { values, positionals } = parseArgs({
+    args,
+    allowPositionals: true,
+    options: {
+      ...LOOK,
+      expect: { type: "string" },
+      json  : { type: "boolean", default: false },
+    },
+  });
+  const { scene, step: at } = readLook(positionals, values.step);
+  if (at === undefined) {
+    throw new UserError("Say which step to change, such as --step 3.");
+  }
+  if (values.expect !== undefined && !/^[1-9]\d*$/.test(values.expect)) {
+    throw new UserError("--expect is how many steps the scene has now.");
+  }
+  const edit = async (client: ViewerClient, step?: SceneStep) => {
+    const expect = values.expect === undefined ? undefined : Number(values.expect);
+    const { steps, title } = await client.editStep(scene, at, step, expect);
+    const named = title === undefined ? "" : ` (${title})`;
+    const left = `The scene has ${steps} step${steps === 1 ? "" : "s"}.`;
+    console.log(
+      values.json
+        ? JSON.stringify({ steps, ...(title === undefined ? {} : { title }) })
+        : `${remove ? "Removed" : "Replaced"} step ${at}${named}. ${left}`
+    );
+  };
+  if (!remove) {
+    const steps = readSteps(await readAll(process.stdin));
+    if (steps.length !== 1) {
+      throw new UserError(`Give one step to put there, not ${steps.length}.`);
+    }
+    await sendSteps(values, scene, steps, edit);
+    return;
+  }
+  const client = await connect(values);
+  try {
+    await edit(client);
   } finally {
     client.close();
   }
@@ -218,6 +286,7 @@ async function takeShot(args: string[]) {
       size      : { type: "string" },
       "no-notes": { type: "boolean", default: false },
       comment   : { type: "string" },
+      at        : { type: "string" },
     },
   });
   const { scene, step } = readLook(positionals, values.step);
@@ -234,11 +303,19 @@ async function takeShot(args: string[]) {
   if (values.comment !== undefined && step !== undefined) {
     throw new UserError("A comment has a step of its own. Leave out --step or --comment.");
   }
+  const at = values.at === undefined ? undefined : Number(values.at);
+  if (at !== undefined && !(/^[\d.]+$/.test(values.at!) && at >= 0 && at <= 1)) {
+    throw new UserError("--at is a number from 0 to 1, such as 0.5.");
+  }
+  if (at !== undefined && values.comment !== undefined) {
+    throw new UserError("A comment is about the end of a step. Leave out --at or --comment.");
+  }
   const client = await connect(values);
   try {
     const { png, report } = await client.shot(scene, {
       notes: !values["no-notes"],
       ...(step === undefined ? {} : { step }),
+      ...(at === undefined ? {} : { at }),
       ...(values.comment === undefined ? {} : { comment: Number(values.comment) }),
       ...(width === undefined ? {} : { width: Number(width), height: Number(height) }),
     });
@@ -306,6 +383,8 @@ export async function sceneCommand([command, ...rest]: string[]) {
     await newScene(rest);
   } else if (command === "step") {
     await addSteps(rest);
+  } else if (command === "replace" || command === "remove") {
+    await editStep(rest, command === "remove");
   } else if (command === "shot") {
     await takeShot(rest);
   } else if (command === "inspect") {

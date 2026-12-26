@@ -138,7 +138,12 @@ export class Store {
     }
     let comments = this.comments.get(id);
     if (!comments) {
-      comments = Comments.open(join(entry.dir, COMMENTS));
+      comments = Comments.open(join(entry.dir, COMMENTS), {
+        stepsAt: (version, revision) => this.scene(id, version)?.stepsAt(revision),
+        // a version whose steps cannot be read keeps the numbers it had
+        placeOf: (version, step, revision) =>
+          this.scene(id, version)?.placeOf(step, revision) ?? { step, changed: false },
+      });
       this.comments.set(id, comments);
       // a file that could not be read this time is tried again the next
       comments.catch(() => this.comments.delete(id));
@@ -207,20 +212,22 @@ export class Store {
   }
 
   /**
-   * Keeps the first thumbnail offered for a version, or for a scene the one of the latest `step`.
+   * Keeps the first thumbnail offered for a version, or for a scene the one of the latest `step` since
+   * its last edit.
    * Answers the artifact when it was kept.
    */
   async saveThumb(
     id: string,
     version: number,
     data: Buffer,
-    step = 0
+    step = 0,
+    revision = 0
   ): Promise<ArtifactInfo | undefined> {
     const entry = this.entries.get(id);
     const info = entry?.info.versions.find((v) => v.version === version);
     const scene = info && this.scenes.get(info.token);
     if (scene) {
-      return (await scene.saveThumb(step, data)) ? entry!.info : undefined;
+      return (await scene.saveThumb(step, data, revision)) ? entry!.info : undefined;
     }
     if (!entry || !info || info.thumb) {
       return undefined;

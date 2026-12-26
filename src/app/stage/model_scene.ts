@@ -115,8 +115,8 @@ export const ROOM_LIGHT = 0.7;
 export const KEY_LIGHT = { direction: [2, 3, 2.5], strength: 1.6 } as const;
 
 /** A renderer that draws on nothing, so the stage's backdrop shows round the model. */
-export function makeRenderer(scene: THREE.Scene): THREE.WebGLRenderer {
-  const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+export function makeRenderer(scene: THREE.Scene, stencil = false): THREE.WebGLRenderer {
+  const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, stencil });
   renderer.toneMapping = THREE.NeutralToneMapping;
   const generator = new THREE.PMREMGenerator(renderer);
   scene.environment = generator.fromScene(new RoomEnvironment(), 0.04).texture;

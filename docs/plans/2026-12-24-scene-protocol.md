@@ -343,7 +343,7 @@ artifact scene inspect gear-fix@1
 ## Left out
 
 - Animation clips, skinning, orthographic cameras, vector fields drawn as arrows, values shown under the pointer.
-- Editing or deleting past steps. A corrected telling is a new version.
+- Editing or deleting past steps. A corrected telling is a new version. (Built later, see `2026-12-25-trial-requests.md`.)
 - Exporting a scene as one file or a video.
 
 ## Pressure test, 2026-12-24
@@ -509,7 +509,7 @@ screen, and playback that never catches up.
   - **`inspect` gave no positions**, so a part could not be moved by an amount. It now prints each part's `position`, and its
     `rotation` and `scale` where there are any.
   - Smaller gaps in the text: pitch below 0, margins below 1, faded covers, grey gaps on a grey stage.
-- **Asked for and not built:**
+- **Asked for, and built in `2026-12-25-trial-requests.md`:**
   - a note on a face, and framing a point with a radius;
   - a shot partway through a transition;
   - replacing or removing a bad step;

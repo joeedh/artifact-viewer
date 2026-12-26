@@ -43,6 +43,8 @@ export interface CommentView {
 export interface NewComment {
   version: number;
   step: number;
+  /** How many edits the scene had when that step had that number. Left out, it is 0. */
+  revision?: number;
   text: string;
   /** The place it is about, in the form a note takes. */
   at?: { node: string; point: Vec3 };
@@ -53,8 +55,10 @@ export interface NewComment {
   view: CommentView;
 }
 
-/** A comment as the viewer keeps it. */
-export interface SceneComment extends NewComment {
+/** A comment as the viewer gives it out. Its step has the number it has now. */
+export interface SceneComment extends Omit<NewComment, "revision"> {
+  /** Set when the agent has since changed or removed the step it was written on, or one before. */
+  changed?: true;
   /** Counted from 1, over all versions of the scene. */
   number: number;
   /** Where it was written. It is a hint, since a program can pass on another device's messages. */
@@ -89,9 +93,10 @@ const view = whole({
 const comment = whole(
   { version: index, step: index, text: text(MAX_COMMENT_TEXT), view },
   {
-    at  : whole({ node: address, point: vec3 }),
-    hit : whole({ face: index }, { values }),
-    note: shortName,
+    revision: index,
+    at      : whole({ node: address, point: vec3 }),
+    hit     : whole({ face: index }, { values }),
+    note    : shortName,
   }
 );
 

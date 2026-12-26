@@ -33,7 +33,7 @@ export class Player {
   private at = 0;
   private glide: Glide | undefined;
 
-  constructor(private readonly history: History) {}
+  constructor(private history: History) {}
 
   /** The place on the timeline, in milliseconds. */
   get time(): number {
@@ -90,6 +90,21 @@ export class Player {
     if (this.follows) {
       const to = this.behind > MOST_WAITING ? this.history.count : this.step + 1;
       this.glideTo(to, this.behind > MOST_WAITING ? JUMP_MS : this.lengthOf(to));
+    }
+  }
+
+  /**
+   * Goes on with a scene that has been edited. `step` is the number that the step shown has now. If it
+   * has changed, or one before it has, the picture moves to it from what is on the screen.
+   */
+  retell(history: History, { step, changed }: { step: number; changed: boolean }) {
+    const { time } = this;
+    this.history = history;
+    this.at = Math.min(this.at, this.length);
+    if (changed && history.count > 0) {
+      this.at = Math.min(time, this.length);
+      this.glide = undefined;
+      this.glideTo(Math.max(1, Math.min(history.count, step)), JUMP_MS);
     }
   }
 
@@ -151,7 +166,8 @@ export class Player {
   }
 
   restore({ at, live, playing }: ReturnType<Player["save"]>) {
-    Object.assign(this, { at, live, playing, glide: undefined });
+    // the scene may have become shorter meanwhile
+    Object.assign(this, { at: Math.min(at, this.length), live, playing, glide: undefined });
   }
 
   private get follows() {

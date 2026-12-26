@@ -172,6 +172,9 @@ const materialAddress = matching(
   'must be a model and a material, such as "gears/Steel"'
 );
 
+/** Of a line, in pixels. */
+const lineWidth = number(0.5, 20);
+
 const material = patch({
   color,
   opacity  : number(0, 1),
@@ -181,6 +184,7 @@ const material = patch({
   wireframe: flag,
   unlit    : flag,
   overlay  : oneOf(true, false, 1, 2, 3),
+  width    : lineWidth,
   map      : asset,
 });
 
@@ -232,7 +236,7 @@ const oneColorBy = whole(
     field: shortName,
     map  : (value, at) => (Array.isArray(value) ? list(color, 2, 256) : oneOf(...MAPS))(value, at),
   },
-  { range, width: number(0.5, 20) }
+  { range, width: lineWidth }
 );
 
 const node = patch({
@@ -276,8 +280,37 @@ const from: Check = (value, at) => {
   }
 };
 
+const anchor: Check = (value, at) => {
+  if (!has(value, "node")) {
+    whole({ point: vec3 })(value, at);
+  } else if (has(value, "vertex")) {
+    whole({ node: address, vertex: index })(value, at);
+  } else if (has(value, "face")) {
+    whole({ node: address, face: index })(value, at);
+  } else {
+    whole({ node: address }, { point: vec3 })(value, at);
+  }
+};
+
+const radius: Check = (value, at) => {
+  number(0)(value, at);
+  if (value === 0) {
+    refuse(at, "must be more than 0");
+  }
+};
+
 const camera: Check = (value, at) => {
+  if (isObject(value) && isObject(value.frame)) {
+    whole({ frame: anchor, radius }, { from, margin: number(0.1, 10) })(value, at);
+    return;
+  }
   if (!has(value, "position") && !has(value, "target")) {
+    if (has(value, "radius")) {
+      refuse(
+        inside(at, "radius"),
+        'goes with one spot, such as "frame": { "node": "gears/housing", "point": [0, 0, 1] }'
+      );
+    }
     const frame: Check = (inner, place) =>
       (Array.isArray(inner) ? list(address, 1, 100) : address)(inner, place);
     whole({ frame }, { from, margin: number(0.1, 10) })(value, at);
@@ -287,16 +320,6 @@ const camera: Check = (value, at) => {
   const { position, target } = value as { position: number[]; target: number[] };
   if (position.every((n, i) => n === target[i])) {
     refuse(at, "cannot have its position at its target");
-  }
-};
-
-const anchor: Check = (value, at) => {
-  if (!has(value, "node")) {
-    whole({ point: vec3 })(value, at);
-  } else if (has(value, "vertex")) {
-    whole({ node: address, vertex: index })(value, at);
-  } else {
-    whole({ node: address }, { point: vec3 })(value, at);
   }
 };
 

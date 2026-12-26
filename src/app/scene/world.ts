@@ -19,6 +19,7 @@ import {
   axesOf,
   eyeOf,
   frame,
+  frameSpot,
   NO_OFFSET,
   orbitOf,
   reach,
@@ -59,7 +60,8 @@ export class World {
     readonly up: UpAxis
   ) {
     this.assets = new SceneAssets(version);
-    this.renderer = makeRenderer(this.scene);
+    // wide lines need the stencil
+    this.renderer = makeRenderer(this.scene, true);
     this.scene.add(this.root, this.key);
     if (up === "z") {
       this.root.rotation.x = -Math.PI / 2;
@@ -123,7 +125,7 @@ export class World {
     this.place(shownModels, nodes);
     const { looks: shapes, tints } = this.shapesOf(state, models, problems);
     this.place(shownModels, nodes, shapes);
-    const orbit = this.resolveCamera(state, models, aspect, problems);
+    const { orbit, spot } = this.resolveCamera(state, models, aspect, problems);
     return {
       models: shownModels,
       nodes,
@@ -132,6 +134,7 @@ export class World {
       tints,
       render: this.renderLook(state),
       orbit,
+      ...(spot ? { spot } : {}),
       notes: this.noteLooks(state, models, problems),
       problems,
     };
@@ -270,6 +273,9 @@ export class World {
         problems.push(`There is no material "${address}".`);
       }
     }
+    for (const address of [...models.values()].flatMap((model) => withoutLines(model, state))) {
+      problems.push(`"width" is for lines that a file holds, and "${address}" has none.`);
+    }
     for (const [asset, flipY] of mapsOf(state)) {
       const { error } = this.assets.texture(asset, flipY);
       if (error !== undefined) {
@@ -314,10 +320,22 @@ export class World {
     models: ReadonlyMap<string, SceneModel>,
     aspect: number,
     problems: string[]
-  ): Orbit {
+  ): Pick<Look, "orbit" | "spot"> {
     const { camera, direction } = state;
     if ("position" in camera) {
-      return orbitOf(camera, this.up);
+      return { orbit: orbitOf(camera, this.up) };
+    }
+    if ("radius" in camera) {
+      // the step may have moved what the spot is on
+      this.scene.updateMatrixWorld(true);
+      const spot = anchorOf(camera.frame, this.around(state, models, problems));
+      if (typeof spot === "object") {
+        return { orbit: frameSpot(spot.rest, camera.radius, direction, camera.margin), spot };
+      }
+      if (spot !== undefined) {
+        problems.push(`The camera has no spot to frame. ${spot}`);
+      }
+      return { orbit: this.frameAll(direction, aspect) };
     }
     const named = [camera.frame].flat();
     const parts = named.flatMap((address) =>
@@ -330,7 +348,7 @@ export class World {
           false
         )
       : this.corners(this.root.children, true);
-    return frame(points, direction, aspect, camera.margin);
+    return { orbit: frame(points, direction, aspect, camera.margin) };
   }
 
   private noteLooks(
@@ -518,6 +536,23 @@ function quaternionOf(rotation: NonNullable<NodeState["rotation"]>): NodeLook["q
   return made.toArray() as NodeLook["quaternion"];
 }
 
+/** The addresses in a model that a state gives a width, though nothing there is a line. */
+function withoutLines({ surfaces, materials, nodes }: SceneModel, state: SceneState): string[] {
+  const lines = surfaces.filter(({ mesh }) => mesh instanceof THREE.Line);
+  const asked = [
+    ...Object.entries(state.materials).filter(([address]) => materials.has(address)),
+    ...Object.entries(state.nodes)
+      .filter(([address]) => nodes.has(address))
+      .map(([address, { material }]) => [address, material] as const),
+  ];
+  return asked.flatMap(([address, material]) => {
+    const has = lines.some(
+      (line) => line.materialAddress === address || line.nodeAddresses.includes(address)
+    );
+    return material?.width === undefined || has ? [] : [address];
+  });
+}
+
 /** What a state sets on a surface, the strongest value of each kind; or undefined for nothing. */
 function changesTo(surface: Surface, state: SceneState): Patch<MaterialState> | undefined {
   const own =
@@ -543,6 +578,7 @@ function materialLook(
     wireframe: changes.wireframe ?? base.wireframe,
     unlit    : changes.unlit ?? base.unlit,
     overlay  : Number(overlay ?? base.overlay),
+    width    : changes.width ?? base.width,
     map      : map ? textureKey(map.asset, flipY) : base.map,
     physical : changes.metalness !== undefined || changes.roughness !== undefined,
   };

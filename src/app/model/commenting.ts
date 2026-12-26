@@ -13,6 +13,8 @@ export interface Draft {
   readonly scene: string;
   readonly version: number;
   readonly step: number;
+  /** How many edits the scene had had then. */
+  readonly revision: number;
   readonly view: CommentView;
   readonly subject: Subject;
   /** What it is about, in words. */
@@ -176,8 +178,15 @@ export class Commenting {
     return [...this.drafts.values()].find(({ sending }) => sending?.ref === ref);
   }
 
-  private sendOff({ scene, version, step, view, subject, text, sending }: Draft) {
-    const comment: NewComment = { version, step, text: text.trim(), ...subject, view };
+  private sendOff({ scene, version, step, revision, view, subject, text, sending }: Draft) {
+    const comment: NewComment = {
+      version,
+      step,
+      ...(revision > 0 ? { revision } : {}),
+      text: text.trim(),
+      ...subject,
+      view,
+    };
     this.send({ type: "comment", ...sending!, id: scene, comment });
   }
 

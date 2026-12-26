@@ -6,7 +6,13 @@ const SIZE = 640;
 const MAX_IMAGE = 80 * 1024 * 1024;
 const MAX_MODEL = 100 * 1024 * 1024;
 
-type Send = (id: string, version: number, base64: string, step?: number) => void;
+/** The step that a picture of a scene shows, and how many edits the scene has had. */
+interface Moment {
+  step: number;
+  revision: number;
+}
+
+type Send = (id: string, version: number, base64: string, at?: Moment) => void;
 
 /**
  * Makes small pictures of images and models, one at a time, and sends them to the server, which
@@ -38,10 +44,10 @@ export class ThumbnailMaker {
       .catch((error: unknown) => console.warn(`No thumbnail for ${id}:`, error));
   }
 
-  /** Sends a picture of a scene at `step`, which the scene draws itself. */
-  offer(id: string, version: number, step: number, canvas: HTMLCanvasElement) {
+  /** Sends a picture of a scene, which the scene draws itself. */
+  offer(id: string, version: number, at: Moment, canvas: HTMLCanvasElement) {
     encode(canvas).then(
-      (data) => this.send(id, version, data, step),
+      (data) => this.send(id, version, data, at),
       (error: unknown) => console.warn(`No thumbnail for ${id}:`, error)
     );
   }

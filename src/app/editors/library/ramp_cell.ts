@@ -55,7 +55,7 @@ export class RampCellView {
     element.tabIndex = open ? 0 : -1;
     element.title = `${version.title}\n${project.label}, ${fullTime(version.time)}`;
 
-    const key = `${version.token} ${version.thumb} ${version.thumbStep}`;
+    const key = `${version.token} ${version.thumb} ${version.thumbStep} ${version.thumbRevision}`;
     if (key !== this.shown) {
       this.shown = key;
       this.draw(version);

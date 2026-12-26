@@ -9,6 +9,9 @@ const SHIFT = 0.002;
 const VERTEX_HEAD = `uniform float overlayShift;
 #ifdef SHOWS_FIELD
 attribute vec2 fieldValue;
+#ifdef TWO_ENDS
+attribute vec2 fieldEnd;
+#endif
 varying vec2 vField;
 #endif
 `;
@@ -20,6 +23,24 @@ if (overlayShift > 0.0) {
 }
 #ifdef SHOWS_FIELD
 vField = fieldValue;
+#endif
+`;
+
+// three.js cuts a wide line off just before the camera, but leaves its colors as at its ends
+const WIDE_LINE = `
+#ifdef TWO_ENDS
+float along = position.y < 0.5 ? 0.0 : 1.0;
+float fromZ = (modelViewMatrix * vec4(instanceStart, 1.0)).z;
+float toZ = (modelViewMatrix * vec4(instanceEnd, 1.0)).z;
+if (perspective && (fromZ < 0.0) != (toZ < 0.0)) {
+  along = clamp((mvPosition.z - fromZ) / (toZ - fromZ), 0.0, 1.0);
+}
+#ifdef USE_COLOR
+vColor.xyz = mix(instanceColorStart, instanceColorEnd, along);
+#endif
+#ifdef SHOWS_FIELD
+vField = mix(fieldValue, fieldEnd, along);
+#endif
 #endif
 `;
 
@@ -88,7 +109,11 @@ export class Paint {
       const after = shader.vertexShader.includes("#include <project_vertex>")
         ? "#include <project_vertex>"
         : "gl_Position = clip;";
+      const cut = "#include <fog_vertex>";
       shader.vertexShader = VERTEX_HEAD + shader.vertexShader.replace(after, after + VERTEX);
+      if (after !== "#include <project_vertex>") {
+        shader.vertexShader = shader.vertexShader.replace(cut, WIDE_LINE + cut);
+      }
       const colored = "#include <color_fragment>";
       shader.fragmentShader =
         FRAGMENT_HEAD + shader.fragmentShader.replace(colored, colored + FRAGMENT);

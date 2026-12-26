@@ -10,10 +10,19 @@ export interface NoteReport {
   status: "shown" | "behind" | "off-screen";
   /** A note with no room for its bubble is a number at its point, with its text in a list. */
   drawn?: "bubble" | "number";
+  /** How far a note that comes or goes has done so, where the picture is partway through a step. */
+  opacity?: number;
 }
 
-export interface ShotReport {
+interface Report {
+  /** The `revision` of the question, which the server takes out. */
+  revision?: number;
+}
+
+export interface ShotReport extends Report {
   step: number;
+  /** How much of the step's transition has passed, where the question said. */
+  at?: number;
   width: number;
   height: number;
   notes: NoteReport[];
@@ -67,7 +76,7 @@ export interface ModelReport {
   leftOut?: number;
 }
 
-export interface SceneReport {
+export interface SceneReport extends Report {
   step: number;
   up: UpAxis;
   bounds?: Bounds;

@@ -14,7 +14,9 @@ import { Refused } from "./refused";
 /** The longest a `scene-listen` may wait, in seconds. A timer cannot count much further. */
 const LONGEST_WAIT = 2_000_000;
 
-type Line = { key: string; comment: SceneComment } | { delivered: number } | { read: number };
+/** A comment as it came, with the number its step had then. */
+type Stored = SceneComment & Pick<NewComment, "revision">;
+type Line = { key: string; comment: Stored } | { delivered: number } | { read: number };
 
 /** What is told of each change. */
 export interface CommentWatcher {
@@ -22,10 +24,18 @@ export interface CommentWatcher {
   changed(state: CommentState): void;
 }
 
+/** What a scene knows of its own steps. */
+export interface StepNumbers {
+  /** How many steps a version had while it had `revision` edits, or undefined if it never did. */
+  stepsAt(version: number, revision: number): number | undefined;
+  /** Where a step is now that had its number at `revision`, and whether what it shows changed. */
+  placeOf(version: number, step: number, revision: number): { step: number; changed: boolean };
+}
+
 /** What the person has said about a scene, in a file that only grows, and who waits to hear it. */
 export class Comments {
   watcher: CommentWatcher | undefined;
-  private readonly list: SceneComment[] = [];
+  private readonly list: Stored[] = [];
   private readonly numbers = new Map<string, number>();
   private delivered = 0;
   private read = 0;
@@ -33,11 +43,14 @@ export class Comments {
   private listener: ((how: Refused | "news" | "nothing") => void) | undefined;
   private queue: Promise<unknown> = Promise.resolve();
 
-  private constructor(private readonly log: LineLog) {}
+  private constructor(
+    private readonly log: LineLog,
+    private readonly scene: StepNumbers
+  ) {}
 
-  static async open(path: string): Promise<Comments> {
+  static async open(path: string, scene: StepNumbers): Promise<Comments> {
     const log = await LineLog.open(path);
-    const comments = new Comments(log);
+    const comments = new Comments(log, scene);
     for (const text of await log.read()) {
       const line = JSON.parse(text) as Line;
       if ("comment" in line) {
@@ -53,8 +66,8 @@ export class Comments {
     return comments;
   }
 
-  get all(): readonly SceneComment[] {
-    return this.list;
+  get all(): SceneComment[] {
+    return this.list.map((comment) => this.placed(comment));
   }
 
   get state(): CommentState {
@@ -67,20 +80,13 @@ export class Comments {
 
   /** The comment with a number. It refuses a number that no comment has. */
   numbered(number: unknown): SceneComment {
-    return this.list[this.checkNumber(number, 1) - 1];
+    return this.placed(this.list[this.checkNumber(number, 1) - 1]);
   }
 
   /**
    * Adds a comment and answers its number. One whose `key` is here already is not added again.
-   * `stepsOf` says how many steps a version of the scene has, or undefined when there is no such
-   * version.
    */
-  add(
-    key: unknown,
-    comment: unknown,
-    from: SceneComment["from"],
-    stepsOf: (version: number) => number | undefined
-  ): Promise<number> {
+  add(key: unknown, comment: unknown, from: SceneComment["from"]): Promise<number> {
     return this.queued(async () => {
       if (typeof key !== "string" || !/^[\w-]{8,64}$/.test(key)) {
         throw new Refused("bad-message", '"key" must have 8 to 64 characters from A-Z, 0-9 and -.');
@@ -90,7 +96,7 @@ export class Comments {
         return known;
       }
       check(comment);
-      const steps = stepsOf(comment.version);
+      const steps = this.scene.stepsAt(comment.version, comment.revision ?? 0);
       if (steps === undefined || comment.step < 1 || comment.step > steps) {
         const where = `version ${comment.version} with a step ${comment.step}`;
         throw new Refused("not-found", `The scene has no ${where}.`);
@@ -99,11 +105,11 @@ export class Comments {
         throw new Refused("too-large", `A scene may have at most ${MAX_COMMENTS} comments.`);
       }
       const number = this.list.length + 1;
-      const added: SceneComment = { ...comment, number, from, time: Date.now() };
+      const added: Stored = { ...comment, number, from, time: Date.now() };
       await this.append({ key, comment: added });
       this.list.push(added);
       this.numbers.set(key, number);
-      this.watcher?.added(added);
+      this.watcher?.added(this.placed(added));
       this.listener?.("news");
       return number;
     });
@@ -185,10 +191,16 @@ export class Comments {
 
   private after(number: number): HeardComment[] {
     return this.list.slice(number).map((comment) => {
-      const heard: HeardComment & { view?: unknown } = { ...comment };
+      const heard: HeardComment & { view?: unknown } = this.placed(comment);
       delete heard.view;
       return comment.number <= this.delivered ? { ...heard, again: true } : heard;
     });
+  }
+
+  /** The comment with the number that its step has now. */
+  private placed({ revision = 0, ...comment }: Stored): SceneComment {
+    const { step, changed } = this.scene.placeOf(comment.version, comment.step, revision);
+    return { ...comment, step, ...(changed ? { changed } : {}) };
   }
 
   private checkNumber(value: unknown, least = 0): number {

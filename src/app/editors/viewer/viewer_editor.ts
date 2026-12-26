@@ -320,8 +320,8 @@ viewer.ViewerEditor {
     const { state, view } = viewerCtx(this.ctx);
     const { id } = view.current!;
     return Promise.resolve(
-      new SceneBody(version, state.openFeed(id, version.version), (step, canvas) =>
-        state.thumbnails.offer(id, version.version, step, canvas)
+      new SceneBody(version, state.openFeed(id, version.version), (at, canvas) =>
+        state.thumbnails.offer(id, version.version, at, canvas)
       )
     );
   }

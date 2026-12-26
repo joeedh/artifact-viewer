@@ -14,6 +14,7 @@ import {
   type Reach,
   type SceneAssetMessage,
   type SceneDeliveredMessage,
+  type SceneEditMessage,
   type SceneListenMessage,
   type SceneNewMessage,
   type SceneOpenMessage,
@@ -99,12 +100,20 @@ export class Hub {
   }
 
   /** Sends a new step to the pages that have its scene open. */
-  sendStep(id: string, version: number, index: number, step: SceneStep) {
-    for (const connection of this.connections) {
-      if (connection.watching?.id === id && connection.watching.version === version) {
-        connection.send({ type: "scene-step", id, version, index, step });
-      }
-    }
+  sendStep(id: string, version: number, index: number, step: SceneStep, revision: number) {
+    const message = { type: "scene-step", id, version, index, step, ...edited(revision) } as const;
+    this.watchers(id, version).forEach((connection) => connection.send(message));
+  }
+
+  /** Sends a scene that has been edited again to the pages that have it open. */
+  sendAgain(id: string, version: number) {
+    this.watchers(id, version).forEach((connection) => connection.sendAgain());
+  }
+
+  private watchers(id: string, version: number) {
+    return [...this.connections].filter(
+      ({ watching }) => watching?.id === id && watching.version === version
+    );
   }
 
   /** The comments on a scene. Whatever changes in them is sent to the pages that have it open. */
@@ -259,6 +268,9 @@ class Connection implements Page {
       case "scene-step":
         await this.answer(ref, () => this.sceneStep(message, ref));
         break;
+      case "scene-edit":
+        await this.answer(ref, () => this.sceneEdit(message, ref));
+        break;
       case "ask":
         await this.answer(ref, () => this.ask(message, ref));
         break;
@@ -338,14 +350,46 @@ class Connection implements Page {
     }
     const { index, added } = await scene.append(step, expect);
     if (added) {
-      this.hub.sendStep(id, message.version, index, step);
+      this.hub.sendStep(id, message.version, index, step, scene.revision);
       this.hub.announceSoon(id);
     }
     this.send({ type: "stepped", ref, index });
   }
 
+  private async sceneEdit(message: SceneEditMessage, ref: string) {
+    const { id, scene } = this.findScene(idOf(readHeading(message, this.hello)), message.version);
+    const { at, step, remove, expect } = message;
+    if ((step === undefined) === (remove === undefined) || (remove ?? true) !== true) {
+      throw new Refused("bad-message", 'An edit needs either "step" or "remove": true.');
+    }
+    if (expect !== undefined && !(Number.isSafeInteger(expect) && expect > 0)) {
+      throw new Refused("bad-message", '"expect" must be how many steps the scene has.');
+    }
+    const { before, changed } = await scene.edit(at, remove ? { remove } : { step }, expect);
+    if (changed) {
+      this.hub.sendAgain(id, message.version);
+      this.hub.announceSoon(id);
+    }
+    const title = before.title === undefined ? {} : { title: before.title };
+    this.send({ type: "edited", ref, steps: scene.count, ...title });
+  }
+
+  /** Sends the scene that is open again, in its turn. */
+  sendAgain() {
+    const open = this.watching!;
+    // no step may come before the log that has its number
+    this.watching = undefined;
+    this.queue = this.queue.then(() =>
+      // unless the page has asked for something meanwhile
+      this.watching
+        ? undefined
+        : this.answer(undefined, () => this.openScene({ type: "scene-open", ...open, from: 1 }))
+    );
+  }
+
   // steps may be added while the log goes out, so it goes on until it has caught up, and starts
-  // watching in that same turn. A step can then arrive twice, but none is missed
+  // watching in that same turn. A step can then arrive twice, but none is missed. An edit meanwhile
+  // makes it begin again
   private async openScene(message: SceneOpenMessage) {
     if (!this.isViewer) {
       throw new Refused("not-allowed", "Only a viewer opens a scene.");
@@ -357,18 +401,27 @@ class Connection implements Page {
     const { id, scene } = this.findScene(String(message.id), version);
     const comments = message.once ? undefined : await this.commentsToShow(id);
     let from = Number.isSafeInteger(message.from) ? Math.max(1, message.from) : 1;
+    let { revision = 0 } = message;
     do {
-      const steps = await scene.read(from);
-      for (const part of inParts(steps)) {
-        this.send({ type: "scene-log", id, version, from, steps: part, total: scene.count });
-        from += part.length;
+      const log = await scene.read();
+      if (log.revision !== revision) {
+        from = 1;
+        revision = log.revision;
       }
-    } while (from <= scene.count);
+      const total = log.steps.length;
+      const edits = from === 1 && revision > 0 ? { edits: scene.edits.slice(0, revision) } : {};
+      for (const [i, steps] of inParts(log.steps.slice(from - 1)).entries()) {
+        const first = i === 0 ? edits : {};
+        const part = { type: "scene-log", id, version, from, steps, total } as const;
+        this.send({ ...part, ...edited(revision), ...first });
+        from += steps.length;
+      }
+    } while (from <= scene.count || revision !== scene.revision);
     if (!message.once) {
       this.watching = { id, version };
     }
     if (comments) {
-      this.send({ type: "comments", id, comments: [...comments.all], ...comments.state });
+      this.send({ type: "comments", id, comments: comments.all, ...comments.state });
     }
   }
 
@@ -386,8 +439,7 @@ class Connection implements Page {
     }
     const comments = await this.hub.commentsOn(String(id));
     const from = this.local ? "this-computer" : "another-device";
-    const stepsOf = (version: number) => this.store.scene(id, version)?.count;
-    this.send({ type: "commented", ref, number: await comments.add(key, comment, from, stepsOf) });
+    this.send({ type: "commented", ref, number: await comments.add(key, comment, from) });
   }
 
   // answers later, for the reason that `ask` does
@@ -412,16 +464,27 @@ class Connection implements Page {
   private async ask(message: AskMessage, ref: string) {
     const { version } = message;
     const { id, scene } = this.findScene(idOf(readHeading(message, this.hello)), version);
-    const comment =
-      message.comment === undefined
-        ? undefined
-        : (await this.hub.commentsOn(id)).numbered(message.comment);
-    const asked = readQuestion(message, scene.count, comment);
-    const question = { type: "ask", id, version, ...asked } as const;
-    this.hub.asks
-      .ask(question, () => this.hub.pages)
+    const comments = message.comment === undefined ? undefined : await this.hub.commentsOn(id);
+    const put = () => {
+      const { revision, count } = scene;
+      const asked = readQuestion(message, count, comments?.numbered(message.comment));
+      const question = { type: "ask", id, version, ...asked, ...edited(revision) } as const;
+      const answer = this.hub.asks.ask(question, () => this.hub.pages);
+      return { answer, revision };
+    };
+    const { answer, revision } = put();
+    answer
+      // the scene that was asked about is gone once it is edited, so the question is put once more
+      .catch((error: unknown) => {
+        if (scene.revision === revision) {
+          throw error;
+        }
+        return put().answer;
+      })
       .then(
-        ({ report, data }) => {
+        ({ report: given, data }) => {
+          const report = { ...given };
+          delete report.revision;
           this.send({ type: "answer", ref, report, bytes: data?.length ?? 0 });
           for (let at = 0; at < (data?.length ?? 0); at += PICTURE_PART) {
             this.socket.send(data!.subarray(at, at + PICTURE_PART));
@@ -517,7 +580,7 @@ class Connection implements Page {
     if (!this.isViewer) {
       throw new Refused("not-allowed", "Only a viewer makes thumbnails.");
     }
-    const { id, version, step } = message;
+    const { id, version, step, revision } = message;
     const data = Buffer.from(String(message.data), "base64");
     const isWebp =
       data.toString("latin1", 0, 4) === "RIFF" && data.toString("latin1", 8, 12) === "WEBP";
@@ -528,7 +591,8 @@ class Connection implements Page {
       String(id),
       Number(version),
       data,
-      Number(step ?? 0)
+      Number(step ?? 0),
+      Number(revision ?? 0)
     );
     if (artifact) {
       this.hub.announce(artifact);
@@ -581,6 +645,11 @@ class Connection implements Page {
 function refOf(message: unknown): string {
   const ref = (message as { ref?: unknown } | null)?.ref;
   return typeof ref === "string" ? ref : "";
+}
+
+/** The field that says how many edits a scene has had, where it has had any. */
+function edited(revision: number) {
+  return revision > 0 ? { revision } : {};
 }
 
 /** Splits steps into runs of about `LOG_PART` characters. No steps make one empty run. */

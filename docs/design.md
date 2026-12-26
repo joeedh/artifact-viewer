@@ -54,6 +54,8 @@ The viewer's look and layout, and why. The colours and sizes are in `src/app/cor
   - The user's hand always wins. New steps never move a view that the user has taken.
 - **Every change moves**, for at least 300 ms, so the user sees what became what. With reduced motion
   the camera cuts and the picture cross-fades.
+- **An edit by the agent** is a change like any other. If it touches what is on the screen, the picture moves there. A
+  user who looks at an earlier step stays where they are, and a scene that plays goes on playing.
 - **Notes** are bubbles in the chrome's field and ink colours, with an arrow to their point. The arrow is dim and
   dashed when something covers the point. They keep still while the view turns, and settle again
   when it rests. Those that find no room become numbers with a list.
@@ -71,13 +73,15 @@ The viewer's look and layout, and why. The colours and sizes are in `src/app/cor
     row, which would grow and move the picture under the pointer.
   - A ring marks the place. The form lies beside it, and on a phone across the bottom, or the top where it would cover it.
   - The form keeps what was typed until the server has it, or the user presses "Cancel".
+  - Steps that the agent changes or adds wait while the form is open, so the picture stays the one being written about.
+  - A text that is brought back after such a change says so, and has no ring.
 - **A comment's mark** is a small speech mark in the accent colour with the comment's number, so the user's words
   never look like the agent's notes. Its tail ends at the place, on the step the comment was written on.
   - One about a note stands at the note's corner, and one about the whole view in the bottom left corner of the stage.
   - Marks that would overlap stand side by side. They never move a note.
   - A click shows the text and what became of it. Marks take no clicks while the user is commenting.
 - **Comments in Details** are listed newest first, with their step and "Waiting for the agent", "Delivered" or
-  "Read". A click goes back to the version, step and view of the comment, and shows its text.
+  "Read", and "changed since" when the agent has changed what was on the screen. A click goes back to the version, step and view of the comment, and shows its text.
 - **Keys:** Space plays and pauses, `,` and `.` step, L goes live, C returns to the agent's camera, M comments.
 
 ## Behaviour

@@ -69,7 +69,7 @@ test("keeps a scene's steps and files, and has them after a restart", async () =
   const again = new Store(t.root);
   await again.load();
   expect(latest(again.get(ID)!)).toEqual(before);
-  expect(await again.scene(ID, 1)!.read(1)).toEqual([first, { camera: { frame: "all" } }]);
+  expect((await again.scene(ID, 1)!.read()).steps).toEqual([first, { camera: { frame: "all" } }]);
   const file = again.resolveFile(before.token, asset.replace("gears.gltf", "gears.bin"))!;
   expect(await readFile(file.path, "utf8")).toBe("bin");
 });
@@ -163,8 +163,8 @@ test("two agents under one name each keep their own version", async () => {
   await step(a, { title: "From a" });
   await step(b, { title: "From b" }, { version: 2 });
   const { store } = t.server;
-  expect(await store.scene(ID, 1)!.read(1)).toEqual([{ title: "From a" }]);
-  expect(await store.scene(ID, 2)!.read(1)).toEqual([{ title: "From b" }]);
+  expect((await store.scene(ID, 1)!.read()).steps).toEqual([{ title: "From a" }]);
+  expect((await store.scene(ID, 2)!.read()).steps).toEqual([{ title: "From b" }]);
 
   // a late step to the first does not make it the latest after a restart
   await step(a, { title: "Late" });

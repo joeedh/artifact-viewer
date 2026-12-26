@@ -1,5 +1,6 @@
 import type { Kind } from "./kinds";
 import type { SceneStep } from "./scene";
+import type { EditMark } from "./scene_edits";
 import type { HeardComment, NewComment, SceneComment } from "./scene_comment";
 import type { SceneReport, ShotReport } from "./scene_report";
 
@@ -54,8 +55,9 @@ export interface VersionInfo {
   up?: UpAxis;
   /** Whether a thumbnail is stored. */
   thumb: boolean;
-  /** The step a scene's thumbnail shows. */
+  /** The step a scene's thumbnail shows, and how many edits the scene had then, if any. */
   thumbStep?: number;
+  thumbRevision?: number;
   /** How many steps a scene has. */
   steps?: number;
 }
@@ -120,8 +122,9 @@ export interface ThumbMessage {
   type: "thumb";
   id: string;
   version: number;
-  /** The step it shows, for a scene. */
+  /** The step it shows, for a scene, and how many edits the scene has had. */
   step?: number;
+  revision?: number;
   /** A WebP image in base64. */
   data: string;
 }
@@ -160,12 +163,26 @@ export interface SceneStepMessage extends SceneNames {
   expect?: number;
 }
 
+/** Puts `step` in the place of the step with number `at`, or takes that step away. */
+export interface SceneEditMessage extends SceneNames {
+  type: "scene-edit";
+  ref: string;
+  version: number;
+  at: number;
+  step?: SceneStep;
+  remove?: true;
+  /** How many steps the scene has now, which makes sending a removal again harmless. */
+  expect?: number;
+}
+
 /** Asks for a scene's steps from number `from`, and for each later one as it comes. */
 export interface SceneOpenMessage {
   type: "scene-open";
   id: string;
   version: number;
   from: number;
+  /** How many edits the steps before `from` have had. If it is not the scene's, all are sent. */
+  revision?: number;
   /** Asks for the steps there are and no later ones. The scene that is open stays open. */
   once?: boolean;
 }
@@ -180,6 +197,8 @@ interface Question {
   height: number;
   /** Whether to draw the notes. */
   notes: boolean;
+  /** How much of the step's transition has passed, from 0 to 1. Left out, it is over. */
+  at?: number;
 }
 
 /** An agent's question about a scene, which the server passes to a page. */
@@ -198,6 +217,8 @@ export interface AskPageMessage extends Question {
   ref: string;
   id: string;
   version: number;
+  /** How many edits the scene has had, if any. The page repeats it in its report. */
+  revision?: number;
   /** The comment to show. A page that does not have the scene open has none of its comments. */
   comment?: SceneComment;
 }
@@ -245,6 +266,7 @@ export type ClientMessage =
   | SceneNewMessage
   | SceneAssetMessage
   | SceneStepMessage
+  | SceneEditMessage
   | SceneOpenMessage
   | AskMessage
   | AnswerMessage
@@ -292,7 +314,12 @@ export type ServerMessage =
   | { type: "scene"; ref: string; id: string; version: number }
   | { type: "asset"; ref: string; asset: string }
   | { type: "stepped"; ref: string; index: number }
-  /** Part of a scene's log. The first step is number 1, and `total` is how many there are. */
+  /** The answer to a `scene-edit`: how many steps are left, and the title of the one that went. */
+  | { type: "edited"; ref: string; steps: number; title?: string }
+  /**
+   * Part of a scene's log. The first step is number 1, and `total` is how many there are. After an edit
+   * the whole log comes again, with one more `revision`, and its first part has the `edits` so far.
+   */
   | {
       type: "scene-log";
       id: string;
@@ -300,9 +327,18 @@ export type ServerMessage =
       from: number;
       steps: SceneStep[];
       total: number;
+      revision?: number;
+      edits?: EditMark[];
     }
   /** One new step. It may repeat one that a `scene-log` has just brought. */
-  | { type: "scene-step"; id: string; version: number; index: number; step: SceneStep }
+  | {
+      type: "scene-step";
+      id: string;
+      version: number;
+      index: number;
+      step: SceneStep;
+      revision?: number;
+    }
   | AskPageMessage
   /** The answer to an `ask`. A picture's `bytes` follow it as binary messages. */
   | { type: "answer"; ref: string; report: ShotReport | SceneReport; bytes: number }
@@ -323,8 +359,10 @@ export function fileUrl(version: VersionInfo, path = version.entry): string {
 /** The address of a version's thumbnail, relative to the server. */
 export function thumbUrl(version: VersionInfo): string {
   // the answer is cached for good, and a scene's thumbnail changes as it grows
-  const step = version.thumbStep === undefined ? "" : `?step=${version.thumbStep}`;
-  return `/t/${version.token}${step}`;
+  const { token, thumbStep, thumbRevision } = version;
+  const step = thumbStep === undefined ? "" : `?step=${thumbStep}`;
+  const revision = thumbRevision === undefined ? "" : `&revision=${thumbRevision}`;
+  return `/t/${token}${step}${revision}`;
 }
 
 export function latest(artifact: ArtifactInfo): VersionInfo {

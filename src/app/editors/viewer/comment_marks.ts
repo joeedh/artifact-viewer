@@ -172,7 +172,8 @@ export class CommentMarks {
     const { comments } = viewerCtx(this.ctx).state;
     setText(this.heading, `Comment ${comment.number}`);
     setText(this.words, comment.text);
-    setText(this.fate, `${comments.fateOf(comment)}, ${ago(comment.time)}`);
+    const changed = comment.changed ? ". The scene has changed since." : "";
+    setText(this.fate, `${comments.fateOf(comment)}, ${ago(comment.time)}${changed}`);
     const box = mark && { ...mark, width: MARK.width, height: MARK.height };
     const size = { width: room.clientWidth, height: room.clientHeight };
     if (isMobileUI()) {

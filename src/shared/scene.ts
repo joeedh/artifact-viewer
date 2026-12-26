@@ -48,6 +48,8 @@ export interface MaterialState {
   unlit: boolean;
   /** Draws it nearer the camera in depth, over what it lies on. True is layer 1. */
   overlay: boolean | 1 | 2 | 3;
+  /** How wide the lines that the file holds are, in pixels. */
+  width: number;
   map: AssetRef;
 }
 
@@ -78,10 +80,15 @@ export interface NodeState {
 
 export type Camera =
   | { frame: string | string[]; from?: string | [number, number]; margin?: number }
+  /** One spot, and how much round it to show, in the scene's units. */
+  | { frame: NoteAnchor; radius: number; from?: string | [number, number]; margin?: number }
   | { position: Vec3; target: Vec3; fov?: number };
 
 export type NoteAnchor =
-  { node: string; point?: Vec3 } | { node: string; vertex: number } | { point: Vec3 };
+  | { node: string; point?: Vec3 }
+  | { node: string; vertex: number }
+  | { node: string; face: number }
+  | { point: Vec3 };
 
 export interface NoteState {
   at: NoteAnchor;

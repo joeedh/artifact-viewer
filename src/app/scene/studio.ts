@@ -21,6 +21,8 @@ export interface Sitter {
   readonly feed: SceneFeed;
   readonly world: World;
   readonly history: History;
+  /** How many edits the steps in `history` have had. */
+  readonly revision: number;
   readonly disposed: boolean;
   /** Puts back what the person sees, if they see it. */
   restore(): void;
@@ -68,7 +70,7 @@ export class Studio {
   }
 
   private async answer(question: AskPageMessage) {
-    const { ref, what, step, width, height, notes, comment } = question;
+    const { ref, what, step, width, height, notes, comment, at, revision } = question;
     const sitter = await this.sitterFor(question);
     const { world, history } = sitter;
     const state = history.state(step);
@@ -79,11 +81,14 @@ export class Studio {
       if (what === "inspect") {
         report = inspectScene(world, state, step, history.up, width / height);
       } else {
-        ({ canvas, report } = takeShot(world, state, step, { width, height }, notes, comment));
+        const partway = at === undefined ? undefined : { from: history.state(step - 1), at };
+        const options = { notes, comment, partway };
+        ({ canvas, report } = takeShot(world, state, step, { width, height }, options));
       }
     } finally {
       sitter.restore();
     }
+    report = { ...report, ...(revision === undefined ? {} : { revision }) };
     if (!canvas) {
       this.host.send({ type: "answer", ref, report });
       return;
@@ -97,14 +102,16 @@ export class Studio {
   }
 
   /** Finds or makes a scene with the files of the step loaded. */
-  private async sitterFor({ id, version, step }: AskPageMessage): Promise<Sitter> {
+  private async sitterFor(question: AskPageMessage): Promise<Sitter> {
+    const { id, version, step, at = 1, revision = 0 } = question;
+    const steps = at < 1 ? [step - 1, step] : [step];
     const shown = this.host.onStage();
     if (shown?.feed.id === id && shown.feed.version === version) {
-      await Promise.race([this.prepare(shown, step), closing(shown)]);
-      if (!shown.disposed) {
+      const isReady = await Promise.race([this.prepare(shown, steps, revision), closing(shown)]);
+      if (isReady) {
         return shown;
       }
-      // the person opened something else meanwhile
+      // the person opened something else meanwhile, or an edit waits until their comment is written
     }
     clearTimeout(this.asideTimer);
     this.asideTimer = setTimeout(() => this.dropAside(), KEPT);
@@ -117,18 +124,38 @@ export class Studio {
       this.aside = new Aside(id, info, (message) => this.host.send(message));
     }
     const { aside } = this;
-    if (aside.feed.steps.length < step) {
+    if (aside.feed.steps.length < step || aside.revision !== revision) {
       aside.feed.ask();
     }
-    await this.prepare(aside, step);
-    aside.world.trim([aside.history.state(step)]);
+    await this.prepare(aside, steps, revision);
+    aside.world.trim(steps.map((one) => aside.history.state(one)));
     return aside;
   }
 
-  private async prepare({ feed, world, history }: Sitter, step: number) {
-    await feed.reach(step);
-    await world.ready(history.state(step));
+  /**
+   * Waits until the files of all of `steps` are here together. Answers whether the sitter shows the scene
+   * after `revision` edits, which one that a comment is being written on may not.
+   */
+  private async prepare(sitter: Sitter, steps: readonly number[], revision: number) {
+    const { feed, world } = sitter;
     await document.fonts.load("500 13px Archivo");
+    await feed.reach(Math.max(...steps), revision);
+    while (!sitter.disposed) {
+      // an edit can come during any wait
+      if (feed.revision !== revision) {
+        throw new Error("The scene has been edited since it was asked about.");
+      }
+      if (sitter.revision !== revision) {
+        return false;
+      }
+      const states = steps.map((step) => sitter.history.state(step));
+      // what one of them needs may go again while another one loads
+      if (states.map((state) => world.load(state)).every(Boolean)) {
+        return true;
+      }
+      await Promise.all(states.map((state) => world.ready(state)));
+    }
+    return false;
   }
 
   private dropAside() {
@@ -142,13 +169,15 @@ async function closing(sitter: Sitter) {
   while (!sitter.disposed) {
     await new Promise((done) => setTimeout(done, 200));
   }
+  return false;
 }
 
 /** A scene that is drawn without being on the screen. */
 class Aside implements Sitter {
   readonly feed: SceneFeed;
   readonly world: World;
-  readonly history: History;
+  history: History;
+  revision = 0;
   disposed = false;
 
   constructor(id: string, version: VersionInfo, send: (message: ClientMessage) => void) {
@@ -157,6 +186,10 @@ class Aside implements Sitter {
     this.world = new World(version, up);
     this.feed = new SceneFeed(id, version.version, send, true);
     this.feed.onsteps = () => {
+      if (this.feed.revision !== this.revision) {
+        this.revision = this.feed.revision;
+        this.history = new History(up);
+      }
       for (const step of this.feed.steps.slice(this.history.count)) {
         this.history.add(step);
       }

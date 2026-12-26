@@ -10,6 +10,8 @@ import type { NumberArray } from "./npy";
 
 /** The name of the attribute that holds a value, and 1 or, where there is no value, 0. */
 export const FIELD_VALUE = "fieldValue";
+/** The same at the far end of a wide line's segment, where each end has a value of its own. */
+export const FIELD_END = "fieldEnd";
 
 export type FieldOn = "vertex" | "corner" | "face" | "edge";
 

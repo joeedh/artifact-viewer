@@ -18,6 +18,8 @@ artifact scene new gear-fix --title "Why the gears jam"     # prints gear-fix@1
 artifact scene step gear-fix@1 < steps.jsonl                # one step a line, as JSON
 artifact scene inspect gear-fix@1                           # parts, addresses, sizes, problems
 artifact scene shot gear-fix@1 -o shot.png                  # a picture of the newest step
+artifact scene replace gear-fix@1 --step 3 < better.json    # put a better step in its place
+artifact scene remove gear-fix@1 --step 3 --expect 7        # take one of the 7 steps away
 artifact scene listen gear-fix                              # wait for a comment by the user
 artifact scene help                                         # every option
 ```
@@ -41,9 +43,14 @@ artifact scene help                                         # every option
    - Each note should be `shown`. For one that is `behind` or `off-screen`, change the camera, or hide
      or fade what covers the point.
    - See that no bubble hides what the step is about.
-   - A shot shows the end of a step. The transition before it cannot be seen.
-6. **Correct** a mistake with another step. Steps cannot be removed. If the story has become a mess,
-   run `scene new` with the same name, which starts version 2, and add only the good steps.
+   - A shot shows the end of a step. To see how it gets there, add `--at 0.5` for the middle of the
+     transition, or any share of it from 0 to 1.
+6. **Correct** a bad step with `replace` or `remove`, so that the user never plays the mistake.
+   - Each step is a patch, so the ones after it now build on something else. Check them again.
+   - After a removal, later steps have a number one lower. `--expect`, the number of steps there are now, keeps
+     a command that is sent twice from taking away two.
+   - If the user has seen the step and spoken about it, correct it with a new step, so they can follow.
+   - If the story has become a mess, run `scene new` with the same name, which starts version 2.
 
 The CLI checks every step and file before it sends any, so a refused batch leaves nothing behind.
 
@@ -100,7 +107,9 @@ user wants to go through it with you. A scene that only reports something needs 
 
    - `at` is where they clicked. `note` stands there instead when they answered one of your notes. With
      neither, the comment is about the whole view.
-   - `hit.values` holds the values your fields have at that place.
+   - `hit.values` holds the values your fields have at that place, and `hit.face` the number of the triangle.
+   - `changed` says that you have replaced or removed a step since, so the user saw something else. `step` is its
+     number now.
 
 3. **Look at what they saw:** `artifact scene shot gear-fix@1 --comment 1 -o seen.png`. A ring marks the place.
    Give the version that the comment names.
@@ -118,6 +127,7 @@ user wants to go through it with you. A scene that only reports something needs 
    }
    ```
 
+   To go closer, frame the same place: `"camera": { "frame": <at>, "radius": 0.5 }`.
    If the user has turned the view, a new step does not move it. Say in the conversation, too, what you answered.
 
 5. **Run the command in `then`**, again in the background. It tells the user that you have read the comment, and waits

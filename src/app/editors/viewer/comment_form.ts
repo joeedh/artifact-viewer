@@ -121,9 +121,10 @@ export class CommentForm {
         ? "The viewer is not reachable. This is sent as soon as it is back."
         : "The viewer is not reachable. You can go on writing."
       : (draft.problem ??
-        (commenting.listening
-          ? "The agent is listening."
-          : "No agent is listening. The comment is kept until one is."));
+        (this.isPast(draft) ? "The agent has changed the scene since you began this. " : "") +
+          (commenting.listening
+            ? "The agent is listening."
+            : "No agent is listening. The comment is kept until one is."));
     if (this.state.textContent !== said) {
       this.state.textContent = said;
     }
@@ -139,10 +140,11 @@ export class CommentForm {
     const { shown } = this;
     const at = shown?.subject.at;
     const view = viewerCtx(this.ctx).view;
-    const here =
-      at && scene && scene.step === shown.step && view.version === shown.version
-        ? scene.whereIs(at)
-        : undefined;
+    const isIt =
+      scene?.step === shown?.step &&
+      scene?.revision === shown?.revision &&
+      view.version === shown?.version;
+    const here = at && isIt ? scene?.whereIs(at) : undefined;
     this.spot.hidden = here === undefined;
     if (here) {
       this.spot.style.left = `${here.x}px`;
@@ -155,6 +157,12 @@ export class CommentForm {
     if (this.shown) {
       this.place(this.shown);
     }
+  }
+
+  /** Whether the scene on the stage has been edited since the draft was begun. */
+  private isPast({ version, revision }: Draft): boolean {
+    const { scene, view } = viewerCtx(this.ctx).state;
+    return scene !== undefined && view.version === version && scene.revision !== revision;
   }
 
   private place({ box, view }: Draft) {

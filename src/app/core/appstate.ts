@@ -37,8 +37,8 @@ export class ViewerState extends simple.AppState {
     () => this.commentingChanged(),
     this.comments
   );
-  readonly thumbnails = new ThumbnailMaker((id, version, data, step) =>
-    this.connection?.send({ type: "thumb", id, version, data, step })
+  readonly thumbnails = new ThumbnailMaker((id, version, data, at) =>
+    this.connection?.send({ type: "thumb", id, version, data, ...at })
   );
   /** The phone's shell, which a desktop does not have. */
   phone: PhoneShell | undefined;
@@ -198,11 +198,12 @@ export class ViewerState extends simple.AppState {
     this.commenting.write({
       scene: current.id,
       version,
-      step   : scene.step,
-      view   : scene.seen,
-      subject: found?.subject ?? {},
-      words  : found?.words ?? "The whole view",
-      box    : found?.box,
+      step    : scene.step,
+      revision: scene.revision,
+      view    : scene.seen,
+      subject : found?.subject ?? {},
+      words   : found?.words ?? "The whole view",
+      box     : found?.box,
     });
   }
 

@@ -74,6 +74,24 @@ export class LineLog {
     this.count++;
   }
 
+  /** Waits until every line is on the disk itself, and would outlast a loss of power. */
+  async sync(): Promise<void> {
+    const handle = await open(this.path, "r+");
+    try {
+      await handle.sync();
+    } finally {
+      await handle.close();
+    }
+  }
+
+  /** Cuts off the lines after the first `count`. Call it only while nothing else uses the file. */
+  async keep(count: number): Promise<void> {
+    const lines = (await this.read()).slice(0, count);
+    this.count = lines.length;
+    this.bytes = lines.reduce((sum, line) => sum + Buffer.byteLength(line) + 1, 0);
+    await this.trim();
+  }
+
   /** Every line. */
   async read(): Promise<string[]> {
     const { bytes, count } = this;
