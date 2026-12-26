@@ -15,6 +15,7 @@ import {
   NO_OFFSET,
   project,
   rayThrough,
+  throughView,
   toScene,
   type Offset,
   type Orbit,
@@ -212,6 +213,23 @@ export class SceneBody implements StageBody, SceneControls, Sitter {
   whereIs(at: NonNullable<Subject["at"]>): Point | undefined {
     const anchor = this.current && this.world.anchorAt(at, this.history.state(this.step));
     return anchor && project(anchor.now(), this.orbit(this.current!), this, this.drawnOffset);
+  }
+
+  noteAt(id: string) {
+    return this.notes.boxOf(id);
+  }
+
+  holds(id: string, version: number, step: number) {
+    const isIt = this.feed.id === id && this.feed.version === version;
+    return isIt && this.opened && this.steps >= step && this.width > 0;
+  }
+
+  lookThrough(step: number, view: CommentView) {
+    this.startSwing();
+    const { orbit, offset } = throughView(view, this, this.history.up);
+    this.held = orbit;
+    this.seek(this.stops[step - 1]);
+    return offset;
   }
 
   /** The caller also fits the stage, which this eases into. */

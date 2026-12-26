@@ -412,7 +412,12 @@ class Connection implements Page {
   private async ask(message: AskMessage, ref: string) {
     const { version } = message;
     const { id, scene } = this.findScene(idOf(readHeading(message, this.hello)), version);
-    const question = { type: "ask", id, version, ...readQuestion(message, scene.count) } as const;
+    const comment =
+      message.comment === undefined
+        ? undefined
+        : (await this.hub.commentsOn(id)).numbered(message.comment);
+    const asked = readQuestion(message, scene.count, comment);
+    const question = { type: "ask", id, version, ...asked } as const;
     this.hub.asks
       .ask(question, () => this.hub.pages)
       .then(

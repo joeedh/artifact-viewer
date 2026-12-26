@@ -27,6 +27,7 @@ import "../../stage/stage_view";
 import { PART_FLAGS } from "../library/library_editor";
 import { applyThemeVariables, bar, BASE_CSS, el, fillWithColumn, runTool } from "../parts";
 import { COMMENT_CSS, CommentForm } from "./comment_form";
+import { CommentMarks, MARKS_CSS } from "./comment_marks";
 import { SceneBar } from "./scene_bar";
 
 const CSS = `
@@ -49,7 +50,7 @@ ${BASE_CSS}
 .status { flex: none; display: flex; gap: 16px; padding: 4px 12px; min-height: 26px;
   background: var(--rail); color: var(--ink-dim); font-variant-numeric: tabular-nums; }
 .status .refusal { color: var(--ink); font-weight: 600; }
-${COMMENT_CSS}`;
+${COMMENT_CSS}${MARKS_CSS}`;
 
 const TYPING = "input, textarea, button, button-x, [contenteditable]";
 const AIMING = "a place or a note to comment on it, or the background for the whole view.";
@@ -71,6 +72,7 @@ viewer.ViewerEditor {
   private stage: StageView<CTX> | undefined;
   private sceneBar: SceneBar | undefined;
   private commentForm: CommentForm | undefined;
+  private commentMarks: CommentMarks | undefined;
   private readonly resized = new ResizeObserver(() => this.commentForm?.resize());
   private document: DocumentView | undefined;
   private shownToken = "";
@@ -145,6 +147,10 @@ viewer.ViewerEditor {
   private addCommenting() {
     this.hint.setAttribute("role", "status");
     this.well.append(this.hint);
+    this.commentMarks = new CommentMarks(this.well, this.ctx, (e) => {
+      e.preventDefault();
+      this.stage?.dispatchEvent(new WheelEvent("wheel", e));
+    });
     this.commentForm = new CommentForm(this.well, this.ctx);
     this.resized.observe(this.well);
     this.well.addEventListener("mousedown", (e) => {
@@ -185,6 +191,8 @@ viewer.ViewerEditor {
       state.writeAbout(at);
       // at once, since a phone shows its keyboard only for a focus given during the touch
       this.showCommenting();
+    } else if (state.comments.shown !== 0) {
+      void runTool(this.ctx, "scene.read_comment(comment=0)");
     }
   }
 
@@ -202,10 +210,17 @@ viewer.ViewerEditor {
       }
     }
     this.sceneBar?.setCommenting(comment.on);
+    this.well.classList.toggle("commenting", comment.on);
     this.commentForm?.show();
-    this.commentForm?.follow(this.stage?.body?.scene);
+    this.followScene();
     const verb = isMobileUI() ? "Tap" : "Click";
     setText(this.hint, comment.aiming ? `${verb} ${AIMING}` : comment.news);
+  }
+
+  private followScene() {
+    const scene = this.stage?.body?.scene;
+    this.commentForm?.follow(scene);
+    this.commentMarks?.follow(scene);
   }
 
   private addTitle(row: Container<CTX>) {
@@ -337,7 +352,8 @@ viewer.ViewerEditor {
       cameraFree   : scene?.cameraFree ?? false,
     };
     this.sceneBar?.show(scene);
-    this.commentForm?.follow(scene);
+    viewerCtx(this.ctx).state.arrive();
+    this.followScene();
     setText(this.factText, body.describe());
     const changed = Object.entries(view.stage).some(
       ([name, value]) => before[name as keyof typeof before] !== value

@@ -64,6 +64,7 @@ export const SHOT_STYLE = {
   ink   : LIGHT.ink,
   inkDim: LIGHT.inkDim,
   edge  : LIGHT.edge,
+  mark  : LIGHT.mark,
   font  : FONT,
 };
 

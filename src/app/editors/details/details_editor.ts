@@ -1,9 +1,11 @@
 import { simple, UIBase, type DataAPI, type DataStruct, type IContextBase } from "path.ux";
 
 import { fileUrl, type VersionInfo } from "../../../shared/protocol";
+import type { SceneComment } from "../../../shared/scene_comment";
 import { desktopShell } from "../../core/shell";
 import { ToolPaths as T } from "../../core/toolpaths";
 import type { Artifact } from "../../model/library";
+import type { SceneComments } from "../../model/scene_comments";
 import { ago, fileSize, fullTime } from "../../model/time";
 import { viewerCtx } from "../../ops/op_base";
 import { kindWord } from "../library/ramp_cell";
@@ -28,12 +30,17 @@ li > * { display: flex; justify-content: space-between; align-items: center; gap
 li > *:hover { background: var(--field); }
 li > [aria-current="true"] { background: var(--mark); color: var(--ink-on-mark); }
 li .dim { flex: none; opacity: 0.8; font-variant-numeric: tabular-nums; }
+li > .comment { display: block; padding: 5px 8px; }
+.comment .words { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden;
+  white-space: pre-wrap; overflow-wrap: anywhere; }
+.comment .about { color: var(--ink-dim); }
 li .path { overflow-wrap: anywhere; min-width: 0; }
 `;
 
 const FILES_SHOWN = 200;
+const ROWS = "[data-version], [data-comment]";
 
-/** The details of the open artifact: its note, where it came from, its versions and its files. */
+/** The open artifact's note, where it came from, its versions, the comments on it and its files. */
 export class DetailsEditor<CTX extends IContextBase = IContextBase> extends simple.Editor<CTX> {
   static STRUCT = `
 viewer.DetailsEditor {
@@ -49,7 +56,7 @@ viewer.DetailsEditor {
       tagname    : "artifact-details-x",
       areaname   : "artifact_details",
       uiname     : "Details",
-      description: "The open artifact's note, versions and files",
+      description: "The open artifact's note, versions, comments and files",
       icon       : -1,
       style      : "viewer",
       flag       : PART_FLAGS,
@@ -66,11 +73,13 @@ viewer.DetailsEditor {
     const { container } = this;
     fillWithColumn(container, this.getDefault("Rail") as string);
     container.shadow.append(el("style", "", CSS), this.details);
-    // raw-listener: a press on a version runs a tool, declared as a family in the UX model
+    // raw-listener: a press on a version or a comment runs a tool, which the UX model declares
     this.details.addEventListener("click", (e) => {
-      const row = (e.target as HTMLElement).closest<HTMLElement>("[data-version]");
-      if (row) {
-        void runTool(this.ctx, `artifact.show_version(version=${row.dataset.version})`);
+      const { dataset } = (e.target as HTMLElement).closest<HTMLElement>(ROWS) ?? {};
+      if (dataset?.version !== undefined) {
+        void runTool(this.ctx, `artifact.show_version(version=${dataset.version})`);
+      } else if (dataset?.comment !== undefined) {
+        void runTool(this.ctx, `scene.go_to_comment(comment=${dataset.comment})`);
       }
     });
 
@@ -83,10 +92,14 @@ viewer.DetailsEditor {
 
   override update() {
     super.update();
-    const { view, library } = viewerCtx(this.ctx);
+    const { view, library, state } = viewerCtx(this.ctx);
     const artifact = view.current;
     const version = view.currentVersion;
-    const key = version ? `${version.token} ${view.versions.length} ${version.steps ?? ""}` : "";
+    const { comments } = state;
+    const fates = comments.on(artifact?.id).map((comment) => comments.fateOf(comment));
+    const key = version
+      ? [version.token, view.versions.length, version.steps, ...fates].join("\n")
+      : "";
     if (key === this.shown && Date.now() < this.nextAges) {
       return;
     }
@@ -96,13 +109,24 @@ viewer.DetailsEditor {
       this.details.replaceChildren();
       return;
     }
+    const { version: row, comment } = this.focusedRow?.dataset ?? {};
     this.details.replaceChildren(
       el("h2", "", version.title),
       ...(version.note ? [el("p", "note", version.note)] : []),
       facts(library.projectOf(artifact).label, artifact, version),
       ...versionList(artifact, version),
+      ...commentList(comments, artifact, version),
       ...fileList(version)
     );
+    // the list is made anew, and the keyboard goes on from where it was
+    if (row !== undefined || comment !== undefined) {
+      const same = row === undefined ? `[data-comment="${comment}"]` : `[data-version="${row}"]`;
+      this.details.querySelector<HTMLElement>(same)?.focus({ preventScroll: true });
+    }
+  }
+
+  private get focusedRow(): HTMLElement | null {
+    return this.details.querySelector<HTMLElement>(":focus")?.closest(ROWS) ?? null;
   }
 
   override copy() {
@@ -148,6 +172,33 @@ function versionList(artifact: Artifact, open: VersionInfo) {
     list.append(item);
   }
   return [el("h3", "", "Versions"), list];
+}
+
+function commentList(comments: SceneComments, { id }: Artifact, open: VersionInfo) {
+  const said = comments.on(id);
+  if (said.length === 0) {
+    return [];
+  }
+  const list = el("ul");
+  for (const comment of said.toReversed()) {
+    const button = el("button", "comment");
+    button.type = "button";
+    button.dataset.comment = String(comment.number);
+    button.title = "Show the scene as you saw it then";
+    button.append(
+      el("div", "words", comment.text),
+      el("div", "about", aboutOf(comment, open, comments.fateOf(comment)))
+    );
+    const item = el("li");
+    item.append(button);
+    list.append(item);
+  }
+  return [el("h3", "", "Comments"), list];
+}
+
+function aboutOf({ number, version, step, time }: SceneComment, open: VersionInfo, fate: string) {
+  const where = version === open.version ? "" : ` of version ${version}`;
+  return `${number}. Step ${step}${where}, ${ago(time)}. ${fate}.`;
 }
 
 function fileList(version: VersionInfo) {

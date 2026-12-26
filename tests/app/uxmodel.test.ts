@@ -13,7 +13,7 @@ import { houseRules } from "../../vendor/path.ux/scripts/uxmodel/mockapps/house_
 import { makeBundle } from "../../src/client/bundle";
 import { ViewerClient } from "../../src/client/client";
 import { measuredSizes } from "../../vendor/path.ux/scripts/uxadapter/sizes";
-import { tempDir, testServer } from "../server/helpers";
+import { RawClient, tempDir, testServer } from "../server/helpers";
 import { writeSamples } from "./samples.mjs";
 
 // the viewer read into path.ux's UX model, and the model checked against the house rules. The
@@ -60,6 +60,18 @@ beforeAll(async () => {
   await again.addStep({ name: "told", version }, { title: "One" });
   await again.addStep({ name: "told", version }, { title: "Two" });
   again.close();
+  // a comment, so the details list it and it has a mark on the stage
+  const viewer = await RawClient.open(t.server.port);
+  viewer.say({ type: "hello", role: "viewer" });
+  const view = { target: [0, 0, 0], yaw: 0, pitch: 0, distance: 4, fov: 32 };
+  const comment = {
+    version,
+    step: 2,
+    text: "What is this?",
+    view: { ...view, size: [800, 600], zoom: 1, pan: [0, 0] },
+  };
+  viewer.say({ type: "comment", ref: "c", id: "renders/s/told", key: "comment-1", comment });
+  await viewer.next("commented");
   page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.stack ?? e.message));

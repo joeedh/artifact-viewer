@@ -48,9 +48,12 @@ steps are kept in order. `skills/show-scene/steps.md` lists what a step may hold
 - `scene-step { ref, name, version, step, expect? }` → `stepped { ref, index }`, counted from 1. `expect`
   is the number the step should get. If the same step has that number already, the answer is the
   same again, so a resend is harmless. Anything else is a `conflict`.
-- `ask { ref, name, version, what: "shot" | "inspect", step?, width?, height?, notes? }` →
+- `ask { ref, name, version, what: "shot" | "inspect", step?, width?, height?, notes?, comment? }` →
   `answer { ref, report, bytes }`, then the PNG's bytes in binary frames for a shot. The reports' types
   are in `src/shared/scene_report.ts`.
+  - `comment` is a comment's number. The shot is of its step through its view, with its place marked, and takes the view's
+    size unless one is given. It goes with neither `step` nor `inspect`, and only with the version it is about.
+  - The report repeats the number. A page that is too old to know the field leaves it out.
 
 **From a page:**
 
@@ -59,7 +62,7 @@ steps are kept in order. `skills/show-scene/steps.md` lists what a step may hold
 - `scene-open { id, version, from, once? }` → `scene-log { id, version, from, steps, total }`, in parts, and
   then `scene-step { id, version, index, step }` for each new step. A step may arrive twice; its index
   tells. With `once` only the log comes.
-- `ask { ref, id, version, what, step, width, height, notes }` comes from the server, and the page answers
+- `ask { ref, id, version, what, step, width, height, notes, comment? }` comes from the server, with the whole comment, and the page answers
   `answer { ref, report, bytes }` and the bytes, or `answer { ref, error }`.
 
 **Whom the server asks:** visible pages before hidden ones, and among those the ones with the scene open

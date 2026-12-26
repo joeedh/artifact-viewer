@@ -69,6 +69,49 @@ test("a picture larger than one message comes back whole", async () => {
   expect(await agent.addStep(scene, { title: "Three" })).toBe(3);
 });
 
+test("a shot of a comment has its step and its view, and names no other version's", async () => {
+  await agent.addStep(scene, { title: "One" });
+  await agent.addStep(scene, { title: "Two" });
+  const p = await page("desktop");
+  const view = {
+    target  : [0, 0, 0],
+    yaw     : 0,
+    pitch   : 0,
+    distance: 4,
+    fov     : 32,
+    size    : [6000, 3000.4],
+    zoom    : 1,
+    pan     : [0, 0],
+  };
+  const comment = { version: 1, step: 1, text: "Here", view };
+  p.say({ type: "comment", ref: "c", id: "demo/s/gears", key: "comment-one", comment });
+  await p.next("commented");
+
+  const shot = agent.shot(scene, { comment: 1 });
+  const asked = await p.next("ask");
+  // no side is larger than a picture may have
+  expect(asked).toMatchObject({ step: 1, width: 4096, height: 2048, comment: { number: 1, view } });
+  p.say({ type: "answer", ref: asked.ref, report: { ...report(1), comment: 1 }, bytes: 1 });
+  p.bytes(Buffer.alloc(1));
+  expect((await shot).report.comment).toBe(1);
+
+  // an older page draws the scene as if there were no comment
+  const old = agent.shot(scene, { comment: 1, width: 300, height: 200 });
+  const { ref, width } = await p.next("ask");
+  expect(width).toBe(300);
+  p.say({ type: "answer", ref, report: report(1), bytes: 1 });
+  p.bytes(Buffer.alloc(1));
+  await expect(old).rejects.toThrow("too old");
+
+  await expect(agent.shot(scene, { comment: 2 })).rejects.toThrow("no comment 2");
+  await expect(agent.shot(scene, { comment: 0 })).rejects.toThrow("no comment 0");
+  await expect(agent.shot(scene, { comment: 1, step: 2 })).rejects.toThrow('not with "step"');
+  await agent.newScene({ name: "gears" });
+  const next = { name: "gears", version: 2 };
+  await agent.addStep(next, { title: "Anew" });
+  await expect(agent.shot(next, { comment: 1 })).rejects.toThrow("about version 1");
+});
+
 test("says at once why there is no answer", async () => {
   await expect(agent.shot(scene)).rejects.toThrow("no steps yet");
   await agent.addStep(scene, { title: "One" });

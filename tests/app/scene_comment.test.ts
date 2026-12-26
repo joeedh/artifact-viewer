@@ -1,10 +1,19 @@
-import { spawn } from "node:child_process";
-import { join } from "node:path";
-import { build } from "esbuild";
-import type { Page, WebSocketRoute } from "playwright-core";
-import { beforeAll, expect, test } from "vitest";
+import type { WebSocketRoute } from "playwright-core";
+import { expect, test } from "vitest";
 
-import type { Vec3 } from "../../src/shared/scene";
+import {
+  about,
+  button,
+  clickOn,
+  comment,
+  errorsOf,
+  form,
+  fromTop,
+  hint,
+  listen,
+  text,
+  useCli,
+} from "./comment_bench";
 import { npy } from "./scene_arrays";
 import {
   client,
@@ -15,71 +24,16 @@ import {
   run,
   send,
   stage,
-  t,
   tell,
   useBench,
   view,
   withScene,
-  work,
 } from "./scene_bench";
 
 // what a person says about a scene, from a click on the page to the agent's command line
 
 useBench();
-
-let cli: string;
-beforeAll(async () => {
-  cli = join(work.dir, "cli.mjs");
-  await build({
-    entryPoints: ["src/client/cli.ts"],
-    outfile    : cli,
-    bundle     : true,
-    platform   : "node",
-    format     : "esm",
-    banner: {
-      js: 'import { createRequire as r } from "node:module"; const require = r(import.meta.url);',
-    },
-  });
-});
-
-/** Runs `artifact scene listen` as an agent does, and reads what it prints. */
-function listen(...args: string[]) {
-  return new Promise<any>((done, failed) => {
-    const all = [cli, "scene", "listen", name, ...args, "--project", "Demo", "--session", "s1"];
-    const child = spawn(process.execPath, all, {
-      env: { ...process.env, ARTIFACT_VIEWER_HOME: t.root },
-    });
-    let [out, err] = ["", ""];
-    child.stdout.on("data", (d) => (out += d));
-    child.stderr.on("data", (d) => (err += d));
-    child.on("close", (code) => (code === 0 ? done(JSON.parse(out)) : failed(new Error(err))));
-  });
-}
-
-const button = (page: Page) =>
-  page.locator("artifact-viewer-x button-x").filter({ hasText: /^Comment$/ });
-const form = (page: Page) => page.locator("artifact-viewer-x form.comment");
-const text = (page: Page) => form(page).locator("textarea");
-const about = (page: Page) => form(page).locator(".about").textContent();
-const hint = (page: Page) => page.locator("artifact-viewer-x .hint");
-const comment = (page: Page, key: string) =>
-  page.evaluate((k) => (window as any).C.comment[k], key) as Promise<unknown>;
-
-/** Presses where a point of a node is on the stage. */
-async function clickOn(page: Page, node: string, point: Vec3) {
-  const at = await withScene(page, (scene, given) => scene.whereIs(given), { node, point });
-  await stage(page).click({ position: at });
-  return at as { x: number; y: number };
-}
-
-const fromTop = {
-  camera   : { frame: "m", from: "top" },
-  materials: { "m/Mark": { overlay: true } },
-} as const;
-const errorsOf = async (page: Page, errors: string[]) => {
-  expect(errors).toEqual([]);
-  await page.context().close();
-};
+useCli();
 
 test("a comment goes from a click to the agent that listens", async () => {
   const { scene } = await tell(fromTop);
@@ -205,7 +159,7 @@ test("a reply names the note, and Enter or the empty stage means the view", asyn
 
   // the button that was pressed must not take the Enter
   await button(page).click();
-  await expect.poll(() => comment(page, "aiming")).toBe(true);
+  await expect.poll(() => stage(page).getAttribute("data-aiming")).toBe("");
   await page.keyboard.press("Enter");
   await page.keyboard.type("Nice");
   expect(await about(page)).toBe("The whole view, step 1");

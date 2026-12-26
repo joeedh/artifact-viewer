@@ -33,6 +33,8 @@ Options for shot:
   -o, --out <file>   where to save the picture, a PNG
   --size <w>x<h>     in pixels; default 1280x800, at most 4096 a side
   --no-notes         leave the notes out
+  --comment <number> what the user saw as they wrote a comment, with its place marked. It has the
+                     comment's step, and the size of their view
 
 Options for shot and inspect:
   --step <number>    the step to look at; default the newest
@@ -215,6 +217,7 @@ async function takeShot(args: string[]) {
       out       : { type: "string", short: "o" },
       size      : { type: "string" },
       "no-notes": { type: "boolean", default: false },
+      comment   : { type: "string" },
     },
   });
   const { scene, step } = readLook(positionals, values.step);
@@ -225,11 +228,18 @@ async function takeShot(args: string[]) {
   if (values.size !== undefined && width === undefined) {
     throw new UserError("--size is a width and a height, such as 1280x800.");
   }
+  if (values.comment !== undefined && !/^[1-9]\d*$/.test(values.comment)) {
+    throw new UserError("--comment is the number of a comment, from 1.");
+  }
+  if (values.comment !== undefined && step !== undefined) {
+    throw new UserError("A comment has a step of its own. Leave out --step or --comment.");
+  }
   const client = await connect(values);
   try {
     const { png, report } = await client.shot(scene, {
       notes: !values["no-notes"],
       ...(step === undefined ? {} : { step }),
+      ...(values.comment === undefined ? {} : { comment: Number(values.comment) }),
       ...(width === undefined ? {} : { width: Number(width), height: Number(height) }),
     });
     await writeFile(values.out, png);

@@ -1,6 +1,6 @@
 # Comments on 3D scenes
 
-Status: **pressure-tested and revised 2026-12-25. The first two of its three parts are built.** This is stage 6 of `2026-12-24-scene-protocol.md`. The
+Status: **pressure-tested and revised 2026-12-25. All three of its parts are built.** This is stage 6 of `2026-12-24-scene-protocol.md`. The
 test's results are at the end.
 
 ## What it is
@@ -169,7 +169,13 @@ artifact scene shot gear-fix@1 --comment 3 -o what-they-saw.png
    - After sending, the page says whether the agent has the comment by what was delivered. A command stops listening as soon
      as it has one, so `listening` is false by the time the page hears that its comment arrived.
    - On a phone the form goes to the top where the bottom would cover the place.
-3. Marks on the stage, the list in Details, `shot --comment`, the skill and `docs/design.md`.
+3. **Built.** Marks on the stage, the list in Details, `shot --comment`, the skill and `docs/design.md`.
+   - The mark of a comment on the whole view stands in the bottom left corner of the stage.
+   - A mark is as bright when something covers its place, since it is a button. Only the agent's notes are dimmed.
+   - Going to a comment on an older version turns "Follow newest" off, as opening that version by hand does.
+   - The server sends the page the comment itself with the question, since a page without the scene open has no comments.
+   - A shot of a comment may have a size of its own. It then shows all that the user saw, as large as fits.
+   - A shot of a comment on another version is refused and names the right one.
 
 ## Tests
 
@@ -178,7 +184,8 @@ artifact scene shot gear-fix@1 --comment 3 -o what-they-saw.png
   before it says "delivered"; a comment on version 1 heard after version 2 began.
 - Browser: a comment travels from a click to the CLI's output; a press with 1 pixel of jitter leaves the agent's camera; typing
   does not trigger the page's keys; a lost connection keeps the text; steps and a new version that come while the form is open.
-- By hand: whether a finished `listen` wakes a session that is idle.
+- By hand: whether a finished `listen` wakes a session that is idle. It did, 2026-12-25, in the Claude desktop app: the
+  comment came about two minutes after the session's turn had ended, and the session was told within seconds.
 
 ## Left out
 
@@ -222,5 +229,5 @@ Failing scenarios it found, all answered above:
 ### Not yet tested
 
 - The changes made in this revision.
-- Whether a finished command wakes an idle session, and one that waits longer than 11 minutes.
+- A command that waits longer than 11 minutes.
 - A real phone with its on-screen keyboard, Electron, another device on the LAN, and sleep and waking.

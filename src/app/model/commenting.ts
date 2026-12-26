@@ -2,6 +2,7 @@ import type { CommentMessage, ServerMessage } from "../../shared/protocol";
 import type { CommentView, NewComment } from "../../shared/scene_comment";
 import type { Subject } from "../scene/controls";
 import type { Box } from "../scene/notes";
+import type { SceneComments } from "./scene_comments";
 
 /** How long the page says what became of a comment, in milliseconds. */
 const NEWS_TIME = 6000;
@@ -31,14 +32,10 @@ export class Commenting {
   on = false;
   /** The draft in the form. */
   draft: Draft | undefined;
-  /** Whether an agent waits for comments on the scene that is open. */
-  listening = false;
   /** What became of the last comment, for a while. */
   news = "";
 
   private readonly drafts = new Map<string, Draft>();
-  /** The highest number that agents have fetched of the open scene's comments. */
-  private delivered = 0;
   /** The comment that `news` is about. */
   private sent: { scene: string; number: number } | undefined;
   private newsTimer: ReturnType<typeof setTimeout> | undefined;
@@ -46,8 +43,14 @@ export class Commenting {
   constructor(
     private readonly send: (message: CommentMessage) => void,
     /** Called when any of this has changed. */
-    private readonly onchange: () => void
+    private readonly onchange: () => void,
+    private readonly comments: SceneComments
   ) {}
+
+  /** Whether an agent waits for comments on the scene that is open. */
+  get listening(): boolean {
+    return this.comments.listening;
+  }
 
   /** Whether the form is open. */
   get writing(): boolean {
@@ -70,12 +73,6 @@ export class Commenting {
     this.sent = undefined;
     this.draft = this.drafts.get(scene);
     this.onchange();
-  }
-
-  /** Another scene opens, and the server has yet to say how its comments stand. */
-  forgetScene() {
-    this.listening = false;
-    this.delivered = 0;
   }
 
   /** Closes the form and takes no more clicks. A draft with any text is kept. */
@@ -138,16 +135,13 @@ export class Commenting {
     }
   }
 
-  receive(message: ServerMessage, openScene: string | undefined) {
+  /** Takes a message that the list of comments has taken already. */
+  receive(message: ServerMessage) {
     switch (message.type) {
       case "comments":
       case "comment-state":
-        if (message.id === openScene) {
-          this.listening = message.listening;
-          this.delivered = message.delivered;
-          if (this.sent?.scene === openScene) {
-            this.tell();
-          }
+        if (message.id === this.sent?.scene) {
+          this.tell();
         }
         break;
       case "commented": {
@@ -189,7 +183,7 @@ export class Commenting {
 
   // by what was delivered, since an agent's command stops listening as soon as it has a comment
   private tell() {
-    const has = this.sent!.number <= this.delivered;
+    const has = this.sent!.number <= this.comments.delivered;
     this.news = has ? "The agent has your comment." : "Your comment is kept for the agent.";
     clearTimeout(this.newsTimer);
     this.newsTimer = setTimeout(() => {

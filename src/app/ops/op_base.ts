@@ -9,8 +9,7 @@ import type { Settings } from "../model/settings";
 import type { View } from "../model/view";
 
 /** The context a command receives: the library's, with the viewer's own members. */
-export type ViewerCtx = ContextLike & {
-  state: ViewerState;
+export type ViewerCtx = ContextLike<ViewerState> & {
   library: Library;
   view: View;
   comment: Commenting;

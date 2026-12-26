@@ -1,4 +1,4 @@
-import type { CanRunResult, ContextLike } from "path.ux";
+import { IntProperty, type CanRunResult, type ContextLike } from "path.ux";
 
 import { activeStage } from "../stage/stage_view";
 import {
@@ -9,6 +9,7 @@ import {
   type AvailabilityTable,
   type ViewerCtx,
 } from "./op_base";
+import { followIfNewest, showVersion } from "./open_ops";
 
 const FORM = ["comment.on", "comment.aiming", "comment.writing", "comment.canSend"];
 /** An open form stops a scene from going on with new steps, and closing it lets them come. */
@@ -52,6 +53,54 @@ export class CommentOp extends ViewerOp {
       activeStage()?.body?.scene?.settle();
       state.commenting.start(view.current!.id);
     }
+  }
+}
+
+const commentOf = ({ state, view }: ViewerCtx, number: number) =>
+  state.comments.on(view.current?.id).find((comment) => comment.number === number);
+const NO_COMMENT = "The open scene has no such comment.";
+
+/** Goes to where a comment was written: its version, its step and what the person saw then. */
+export class GoToCommentOp extends ViewerOp<{ comment: IntProperty }> {
+  static tooldef() {
+    return {
+      ...def("scene.go_to_comment", "Go to comment", "Show what you saw as you wrote it"),
+      inputs: { comment: new IntProperty(1).ignoreLastValue() },
+    };
+  }
+
+  static canRun(ctx: ContextLike, op?: GoToCommentOp): CanRunResult {
+    const viewer = viewerCtx(ctx);
+    return unless(!op || commentOf(viewer, op.inputs.comment.getValue()) !== undefined, NO_COMMENT);
+  }
+
+  protected run(ctx: ViewerCtx) {
+    const comment = commentOf(ctx, this.inputs.comment.getValue())!;
+    if (comment.version !== ctx.view.version) {
+      showVersion(ctx, comment.version);
+    }
+    // what came while the form was open would be opened as it closes
+    followIfNewest(ctx);
+    ctx.state.goTo(comment);
+  }
+}
+
+/** Shows the text of a comment at its mark on the stage. With 0 it puts the text away. */
+export class ReadCommentOp extends ViewerOp<{ comment: IntProperty }> {
+  static tooldef() {
+    return {
+      ...def("scene.read_comment", "Read comment", "Show what the comment says"),
+      inputs: { comment: new IntProperty(0).ignoreLastValue() },
+    };
+  }
+
+  static canRun(ctx: ContextLike, op?: ReadCommentOp): CanRunResult {
+    const number = op?.inputs.comment.getValue() ?? 0;
+    return unless(number === 0 || commentOf(viewerCtx(ctx), number) !== undefined, NO_COMMENT);
+  }
+
+  protected run({ state }: ViewerCtx) {
+    state.comments.shown = this.inputs.comment.getValue();
   }
 }
 

@@ -54,10 +54,14 @@ export class PhoneShell {
     }
   }
 
-  private leaveViewer() {
+  hideDetails() {
     if (this.sheet?.sheet.shown) {
       this.sheet.sheet.hide();
     }
+  }
+
+  private leaveViewer() {
+    this.hideDetails();
     if (this.viewerOpen) {
       this.viewerOpen = false;
       this.state.commenting.stop();

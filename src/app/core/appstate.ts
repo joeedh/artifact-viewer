@@ -1,12 +1,14 @@
 import { isMobileUI, simple } from "path.ux";
 
 import type { Reach, ServerMessage } from "../../shared/protocol";
+import type { SceneComment } from "../../shared/scene_comment";
 import { LibraryEditor } from "../editors/library/library_editor";
 import { PhoneShell } from "../editors/phone/phone_shell";
 import { Commenting } from "../model/commenting";
 import { Connection, socketUrl } from "../model/connection";
 import { Library, type Artifact } from "../model/library";
 import { SceneFeed } from "../model/scene_feed";
+import { SceneComments } from "../model/scene_comments";
 import { Settings, type SettingsStore } from "../model/settings";
 import { View } from "../model/view";
 import type { Point } from "../scene/camera";
@@ -27,10 +29,13 @@ export class ViewerState extends simple.AppState {
   readonly library = new Library(() => this.api.notifyChange());
   readonly view = new View(this.library);
   readonly settings: Settings;
+  /** What the person has said about the scene that is open. */
+  readonly comments = new SceneComments();
   /** What the person is writing about the scene that is open. */
   readonly commenting = new Commenting(
     (message) => this.connection?.send(message),
-    () => this.commentingChanged()
+    () => this.commentingChanged(),
+    this.comments
   );
   readonly thumbnails = new ThumbnailMaker((id, version, data, step) =>
     this.connection?.send({ type: "thumb", id, version, data, step })
@@ -51,6 +56,8 @@ export class ViewerState extends simple.AppState {
   /** The steps of the scene that is open. */
   private feed: SceneFeed | undefined;
   private connection: Connection | undefined;
+  /** The comment to go to once its version of the scene is on the stage. */
+  private goal: SceneComment | undefined;
   /** Whether something arrived that "Follow newest" would have opened over an open form. */
   private followsLater = false;
   /** Draws scenes for the agents that ask. */
@@ -140,13 +147,14 @@ export class ViewerState extends simple.AppState {
         console.warn(message.message);
         break;
     }
-    this.commenting.receive(message, this.view.current?.id);
+    this.comments.receive(message);
+    this.commenting.receive(message);
     this.api.notifyChange();
   }
 
   /** Starts reading a scene's steps, in place of those of the last scene that was open. */
   openFeed(id: string, version: number): SceneFeed {
-    this.commenting.forgetScene();
+    this.comments.open(id);
     this.feed = new SceneFeed(id, version, (message) => this.connection?.send(message));
     return this.feed;
   }
@@ -155,9 +163,16 @@ export class ViewerState extends simple.AppState {
     this.feed = undefined;
   }
 
+  /** The controls of the scene on the stage, if there is one. */
+  get scene() {
+    return activeStage()?.body?.scene;
+  }
+
   /** Opens `artifact` at `version`, or at its newest. */
   open(artifact: Artifact, version = artifact.newest.version) {
     this.followsLater = false;
+    this.goal = undefined;
+    this.comments.shown = 0;
     this.commenting.stop();
     this.view.artifact = artifact.uid;
     this.view.version = version;
@@ -173,7 +188,7 @@ export class ViewerState extends simple.AppState {
 
   /** Opens the form for a comment on what is at a point of the stage, or on the view as a whole. */
   writeAbout(point?: Point) {
-    const scene = activeStage()?.body?.scene;
+    const { scene } = this;
     const { current, version } = this.view;
     if (!scene || !current || !scene.settle() || scene.step === 0) {
       this.showRefusal("The scene is still loading");
@@ -189,6 +204,25 @@ export class ViewerState extends simple.AppState {
       words  : found?.words ?? "The whole view",
       box    : found?.box,
     });
+  }
+
+  /** Shows a comment at its step and as the person saw it, once its version is on the stage. */
+  goTo(comment: SceneComment) {
+    this.commenting.stop();
+    this.goal = comment;
+    this.comments.shown = comment.number;
+    this.phone?.hideDetails();
+    this.arrive();
+  }
+
+  /** Goes to the comment that waits for its scene, if the scene is here now. */
+  arrive() {
+    const { goal } = this;
+    const stage = activeStage();
+    if (goal && stage?.body?.scene?.holds(this.view.current!.id, goal.version, goal.step)) {
+      this.goal = undefined;
+      stage.lookThrough(goal.step, goal.view);
+    }
   }
 
   /** Records the reason a refused command gave, and clears it after a while. */
@@ -234,7 +268,7 @@ export class ViewerState extends simple.AppState {
 
   private commentingChanged() {
     const { writing } = this.commenting;
-    const scene = activeStage()?.body?.scene;
+    const { scene } = this;
     if (scene && scene.stepsWait !== writing) {
       scene.stepsWait = writing;
     }

@@ -64,8 +64,21 @@ The viewer's look and layout, and why. The colours and sizes are in `src/app/cor
 - **Hues on the stage are the data's.** `viridis`, `magma` and `coolwarm` keep their order without colour
   vision. The eight colours of `categories` do not all stay apart for everybody, so the legend
   names each one, and later categories share a grey.
-- **Pictures for agents** always use the light style and the agent's camera, whatever the user sees.
-- **Keys:** Space plays and pauses, `,` and `.` step, L goes live, C returns to the agent's camera.
+- **Pictures for agents** always use the light style and the agent's camera, whatever the user sees. A picture of a comment
+  uses the view it was written in, with a ring at its place or an outline round the note it answers.
+- **Commenting** is a state of the stage, which "Comment" turns on and off. Everything else goes on working.
+  - The pointer is a crosshair, and a hint over the top of the stage says what to click. It is not in the status
+    row, which would grow and move the picture under the pointer.
+  - A ring marks the place. The form lies beside it, and on a phone across the bottom, or the top where it would cover it.
+  - The form keeps what was typed until the server has it, or the user presses "Cancel".
+- **A comment's mark** is a small speech mark in the accent colour with the comment's number, so the user's words
+  never look like the agent's notes. Its tail ends at the place, on the step the comment was written on.
+  - One about a note stands at the note's corner, and one about the whole view in the bottom left corner of the stage.
+  - Marks that would overlap stand side by side. They never move a note.
+  - A click shows the text and what became of it. Marks take no clicks while the user is commenting.
+- **Comments in Details** are listed newest first, with their step and "Waiting for the agent", "Delivered" or
+  "Read". A click goes back to the version, step and view of the comment, and shows its text.
+- **Keys:** Space plays and pauses, `,` and `.` step, L goes live, C returns to the agent's camera, M comments.
 
 ## Behaviour
 

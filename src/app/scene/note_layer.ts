@@ -183,20 +183,23 @@ export class NoteLayer {
     return this.unchecked.length > 0 || behind !== before;
   }
 
+  /** Where a note's bubble or number is, if it was drawn. */
+  boxOf(id: string): Box | undefined {
+    const { bubbles, numbers } = this.shown;
+    const tip = this.tips.get(id);
+    if (!tip || !numbers.has(id)) {
+      return bubbles.get(id);
+    }
+    const reach = NOTE.dot;
+    return { x: tip.x - reach, y: tip.y - reach, width: reach * 2, height: reach * 2 };
+  }
+
   /** The note whose bubble, number or line in the list is at a point of the stage. */
   at(point: Point): { id: string; box: Box } | undefined {
-    const { bubbles, numbers, caption } = this.shown;
+    const { numbers, caption } = this.shown;
     // what was drawn last lies on top
-    for (const [id, tip] of [...this.tips].reverse()) {
-      const reach = NOTE.dot;
-      const dot = tip &&
-        numbers.has(id) && {
-          x     : tip.x - reach,
-          y     : tip.y - reach,
-          width : reach * 2,
-          height: reach * 2,
-        };
-      const box = bubbles.get(id) ?? dot;
+    for (const id of [...this.tips.keys()].reverse()) {
+      const box = this.boxOf(id);
       if (box && contains(box, point)) {
         return { id, box };
       }

@@ -6,6 +6,7 @@ import {
   type AskMessage,
   type AskPageMessage,
 } from "../shared/protocol";
+import type { SceneComment } from "../shared/scene_comment";
 import { Refused } from "./refused";
 
 /** How long to wait for one page before asking another too, and for all of them, in milliseconds. */
@@ -124,12 +125,25 @@ export class Asks {
   }
 }
 
-/** Checks an agent's question, and fills in what it leaves out. */
+/** The size of the stage a comment was written on, made smaller where a picture cannot have it. */
+function sizeOf({ view }: SceneComment) {
+  const shrink = Math.min(1, MAX_SHOT_SIDE / Math.max(...view.size));
+  const [width, height] = view.size.map((side) => Math.max(LEAST_SIDE, Math.round(side * shrink)));
+  return { width, height };
+}
+
+/**
+ * Checks an agent's question, and fills in what it leaves out. `comment` is the one it names, which
+ * brings its own step and size.
+ */
 export function readQuestion(
   message: AskMessage,
-  steps: number
-): Pick<AskPageMessage, "what" | "step" | "width" | "height" | "notes"> {
-  const { what, step = steps, width = 1280, height = 800, notes = true } = message;
+  steps: number,
+  comment?: SceneComment
+): Omit<AskPageMessage, "type" | "ref" | "id" | "version"> {
+  const usual = comment ? sizeOf(comment) : { width: 1280, height: 800 };
+  const { what, width = usual.width, height = usual.height, notes = true } = message;
+  const step = comment?.step ?? message.step ?? steps;
   if (what !== "shot" && what !== "inspect") {
     throw new Refused("bad-message", '"what" must be "shot" or "inspect".');
   }
@@ -148,5 +162,14 @@ export function readQuestion(
   if (typeof notes !== "boolean") {
     throw new Refused("bad-message", '"notes" must be true or false.');
   }
-  return { what, step, width, height, notes };
+  if (comment) {
+    if (what !== "shot" || message.step !== undefined) {
+      throw new Refused("bad-message", '"comment" goes with a shot, and not with "step".');
+    }
+    if (comment.version !== message.version) {
+      const which = `Comment ${comment.number} is about version ${comment.version}`;
+      throw new Refused("not-found", `${which} of the scene, and not ${message.version}.`);
+    }
+  }
+  return { what, step, width, height, notes, ...(comment ? { comment } : {}) };
 }

@@ -19,6 +19,8 @@ export interface ShotReport {
   notes: NoteReport[];
   /** What the scene asks for and cannot have, in words. */
   problems: string[];
+  /** The number of the comment whose view it is. */
+  comment?: number;
 }
 
 /** The least and the greatest corner of a box, in the scene's coordinates. */

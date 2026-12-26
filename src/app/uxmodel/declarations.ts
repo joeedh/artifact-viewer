@@ -67,6 +67,18 @@ const undescribed: Declarations["undescribed"] = [
     selector: "[data-version]",
     why: "the versions are listed only when the artifact has two or more (details_editor.ts versionList), and a family must match once per member in every state; a click runs artifact.show_version(version=<its number>)",
   },
+  {
+    scope   : "artifact_details",
+    name    : "item:Comment/*",
+    selector: "[data-comment]",
+    why: "a scene lists its comments only once it has some (details_editor.ts commentList); a click runs scene.go_to_comment(comment=<its number>)",
+  },
+  {
+    scope   : "artifact_viewer",
+    name    : "item:CommentMark/*",
+    selector: "[data-mark]",
+    why: "a comment has a mark over the stage only on its own step (comment_marks.ts follow); a click runs scene.read_comment(comment=<its number>)",
+  },
 ];
 
 /** Why each registered command that no route the adapter reads names is there. */
@@ -85,6 +97,16 @@ const toolSorts: Declarations["toolSorts"] = [
     tool: "artifact.show_version",
     sort: "raw handler",
     why : "a click on a version in the details runs it (details_editor.ts init)",
+  },
+  {
+    tool: "scene.go_to_comment",
+    sort: "raw handler",
+    why : "a click on a comment in the details runs it (details_editor.ts init)",
+  },
+  {
+    tool: "scene.read_comment",
+    sort: "raw handler",
+    why : "a click on a comment's mark over the stage runs it (comment_marks.ts markOf)",
   },
   {
     tool: "view.drag",

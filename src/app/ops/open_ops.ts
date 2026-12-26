@@ -162,9 +162,15 @@ export class StepVersionOp extends ViewerOp<{ dir: IntProperty }> {
   }
 }
 
-function showVersion(ctx: ViewerCtx, version: number) {
+/** Opens a version of the open artifact. */
+export function showVersion(ctx: ViewerCtx, version: number) {
   ctx.state.open(ctx.view.current!, version);
-  ctx.settings.follow = ctx.settings.follow && ctx.view.isNewest && !ctx.view.hasLaterVersion;
+  followIfNewest(ctx);
+}
+
+/** Has new artifacts take over only if nothing newer than what is open is here. */
+export function followIfNewest({ settings, view }: ViewerCtx) {
+  settings.follow = settings.follow && view.isNewest && !view.hasLaterVersion;
 }
 
 /** Shows one project's artifacts alone. */

@@ -1,5 +1,5 @@
 import type { CommentView, NewComment } from "../../shared/scene_comment";
-import type { Point } from "./camera";
+import type { Offset, Point } from "./camera";
 import type { Box } from "./notes";
 
 /** What a comment is about: a place, an agent's note, or, with neither, the view as a whole. */
@@ -42,6 +42,14 @@ export interface SceneControls {
   saveTime(): unknown;
   restoreTime(saved: unknown): void;
 
+  /** Whether it is this version of a scene, loaded as far as `step` and on the stage. */
+  holds(id: string, version: number, step: number): boolean;
+  /**
+   * Goes to a step and takes the camera to where a comment was written. Answers the zoom and pan that
+   * belong to it, which are the stage's to set.
+   */
+  lookThrough(step: number, view: CommentView): Offset;
+
   /** While true, steps that come wait to be shown. */
   stepsWait: boolean;
   /** Ends any move at once, so that the picture is of one step. Answers whether its files are here. */
@@ -52,4 +60,6 @@ export interface SceneControls {
   findAt(point: Point): Found | undefined;
   /** Where on the stage a place of the step on screen is now. */
   whereIs(at: NonNullable<Subject["at"]>): Point | undefined;
+  /** Where on the stage an agent's note is, if it can be seen. */
+  noteAt(id: string): Box | undefined;
 }

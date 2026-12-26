@@ -188,6 +188,8 @@ export interface AskMessage extends SceneNames, Partial<Question> {
   ref: string;
   version: number;
   what: Question["what"];
+  /** The number of a comment to show as the person saw it, in place of `step`. */
+  comment?: number;
 }
 
 /** The question as a page gets it, with a ref of the server's own. */
@@ -196,6 +198,8 @@ export interface AskPageMessage extends Question {
   ref: string;
   id: string;
   version: number;
+  /** The comment to show. A page that does not have the scene open has none of its comments. */
+  comment?: SceneComment;
 }
 
 /** A page's answer. A picture's `bytes` follow it as binary messages. */

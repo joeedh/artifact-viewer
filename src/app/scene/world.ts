@@ -56,7 +56,7 @@ export class World {
 
   constructor(
     version: VersionInfo,
-    private readonly up: UpAxis
+    readonly up: UpAxis
   ) {
     this.assets = new SceneAssets(version);
     this.renderer = makeRenderer(this.scene);

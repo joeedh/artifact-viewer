@@ -1,6 +1,6 @@
 # 3D scenes an agent can narrate
 
-Status: **stages 1 to 5 are built, 2026-12-25; of stage 6, all but the marks, the list and `shot --comment`.** The pressure test's results are at the end, and
+Status: **all six stages are built, 2026-12-25.** The pressure test's results are at the end, and
 what changed while building is after them.
 
 ## What it is

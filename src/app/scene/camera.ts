@@ -1,5 +1,6 @@
 import type { UpAxis } from "../../shared/protocol";
 import type { Camera, Vec3 } from "../../shared/scene";
+import type { CommentView } from "../../shared/scene_comment";
 
 // the drawing always has Y up. A scene with Z up is turned into it, so all the angles here are of
 // the drawing: yaw 0 looks from the front (+Z), 90 degrees from the right (+X)
@@ -94,6 +95,28 @@ export interface Offset {
 }
 
 export const NO_OFFSET: Offset = { scale: 1, x: 0, y: 0 };
+
+/**
+ * The camera a comment was written through, and the zoom and pan that show all the person saw in a
+ * picture of another size, as large as fits.
+ */
+export function throughView(
+  { target, yaw, pitch, distance, fov, size, zoom, pan }: CommentView,
+  { width, height }: { width: number; height: number },
+  up: UpAxis
+): { orbit: Orbit; offset: Offset } {
+  const fit = Math.min(width / size[0], height / size[1]);
+  // the angle of view is that of the shorter side, which may shrink more than the rest
+  const scale = (zoom * fit * Math.min(...size)) / Math.min(width, height);
+  // how far the middle of the drawing was from the middle of the stage
+  const away = pan.map((n, i) => n + ((zoom - 1) * size[i]) / 2);
+  const offset = {
+    scale,
+    x: ((1 - scale) * width) / 2 + away[0] * fit,
+    y: ((1 - scale) * height) / 2 + away[1] * fit,
+  };
+  return { orbit: { target: toDrawing(target, up), yaw, pitch, distance, fov }, offset };
+}
 
 /** Where a camera is. */
 export function eyeOf({ target, yaw, pitch, distance }: Orbit): Vec3 {

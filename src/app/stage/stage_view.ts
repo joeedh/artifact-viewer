@@ -8,6 +8,7 @@ import {
   type PinchHost,
 } from "path.ux";
 
+import type { CommentView } from "../../shared/scene_comment";
 import type { SceneControls } from "../scene/controls";
 import type { DragKind } from "../ops/view_ops";
 import { DragViewOp } from "../ops/view_ops";
@@ -171,6 +172,19 @@ export class StageView<CTX extends IContextBase = IContextBase> extends UIBase<C
   returnCamera() {
     this.body?.scene?.returnCamera();
     this.fit();
+  }
+
+  /** Shows a step of a scene as the person saw it when they wrote a comment. */
+  lookThrough(step: number, view: CommentView) {
+    // the bar under the stage may have only just taken its room, which the view depends on
+    this.moved();
+    const offset = this.body?.scene?.lookThrough(step, view);
+    if (offset) {
+      this.transform.scale = offset.scale;
+      this.transform.pan.loadXY(offset.x, offset.y);
+      this.fitted = false;
+      this.moved();
+    }
   }
 
   actualSize() {

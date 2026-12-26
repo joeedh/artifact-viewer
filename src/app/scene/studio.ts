@@ -68,7 +68,7 @@ export class Studio {
   }
 
   private async answer(question: AskPageMessage) {
-    const { ref, what, step, width, height, notes } = question;
+    const { ref, what, step, width, height, notes, comment } = question;
     const sitter = await this.sitterFor(question);
     const { world, history } = sitter;
     const state = history.state(step);
@@ -79,7 +79,7 @@ export class Studio {
       if (what === "inspect") {
         report = inspectScene(world, state, step, history.up, width / height);
       } else {
-        ({ canvas, report } = takeShot(world, state, step, { width, height }, notes));
+        ({ canvas, report } = takeShot(world, state, step, { width, height }, notes, comment));
       }
     } finally {
       sitter.restore();

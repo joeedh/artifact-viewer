@@ -65,6 +65,11 @@ export class Comments {
     };
   }
 
+  /** The comment with a number. It refuses a number that no comment has. */
+  numbered(number: unknown): SceneComment {
+    return this.list[this.checkNumber(number, 1) - 1];
+  }
+
   /**
    * Adds a comment and answers its number. One whose `key` is here already is not added again.
    * `stepsOf` says how many steps a version of the scene has, or undefined when there is no such
@@ -186,9 +191,9 @@ export class Comments {
     });
   }
 
-  private checkNumber(value: unknown): number {
+  private checkNumber(value: unknown, least = 0): number {
     const last = this.list.length;
-    if (!Number.isSafeInteger(value) || (value as number) < 0 || (value as number) > last) {
+    if (!Number.isSafeInteger(value) || (value as number) < least || (value as number) > last) {
       const those = last === 0 ? "There are none yet." : `The last one is number ${last}.`;
       throw new Refused("not-found", `The scene has no comment ${String(value)}. ${those}`);
     }

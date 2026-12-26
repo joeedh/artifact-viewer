@@ -77,6 +77,8 @@ test("saves a picture and prints reports", async () => {
   for (const [args, reason] of [
     [["shot", "looked-at@1"], "Say where to save"],
     [["shot", "looked-at@1", "-o", out, "--size", "big"], "such as 1280x800"],
+    [["shot", "looked-at@1", "-o", out, "--comment", "last"], "the number of a comment"],
+    [["shot", "looked-at@1", "-o", out, "--comment", "1", "--step", "1"], "a step of its own"],
     [["inspect", "looked-at"], "such as gear-fix@1"],
     [["inspect", "looked-at@1", "--step", "0"], "from 1"],
   ] as const) {

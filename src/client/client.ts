@@ -44,7 +44,7 @@ type Waiting = { done(message: Received): void; failed(error: Error): void };
 export class RefusedByViewer extends Error {}
 
 /** What to draw, where it is not the newest step at 1280 by 800 with its notes. */
-export type ShotOptions = Pick<AskMessage, "step" | "width" | "height" | "notes">;
+export type ShotOptions = Pick<AskMessage, "step" | "width" | "height" | "notes" | "comment">;
 
 // a message that expects an answer, still without its ref
 type Unsent<M> = M extends { ref: string } ? Omit<M, "ref"> : never;
@@ -128,7 +128,10 @@ export class ViewerClient {
     return answer.index;
   }
 
-  /** Has a page of the viewer draw a scene as a PNG, through the agent's camera. */
+  /**
+   * Has a page of the viewer draw a scene as a PNG, through the agent's camera. With `comment` it is
+   * the view that the person wrote that comment in, with its place marked.
+   */
   async shot(
     scene: SceneRef,
     options: ShotOptions = {}
@@ -141,6 +144,12 @@ export class ViewerClient {
     });
     if (!data) {
       throw new Error("The viewer sent no picture.");
+    }
+    // an older viewer leaves the comment out of account, and draws the newest step
+    if (options.comment !== undefined && (report as ShotReport).comment !== options.comment) {
+      throw new Error(
+        "This viewer is too old to show what a comment is about. Ask the user to close it and start it again."
+      );
     }
     return { png: data, report: report as ShotReport };
   }

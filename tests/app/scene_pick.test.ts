@@ -8,6 +8,7 @@ import {
   frame,
   project,
   rayThrough,
+  throughView,
   type Orbit,
   type Ray,
 } from "../../src/app/scene/camera";
@@ -61,6 +62,42 @@ test("a ray goes through the points that are drawn where it starts from", () => 
       }
     }
   }
+});
+
+test("a comment's view shows the same things in a picture of any size", () => {
+  const view = {
+    target  : [0.5, 0, 1] as Vec3,
+    yaw     : 0.7,
+    pitch   : 0.5,
+    distance: 6,
+    fov     : 40,
+    size    : [900, 600] as [number, number],
+    zoom    : 2.5,
+    pan     : [-700, -320] as [number, number],
+  };
+  const seen = { scale: 2.5, x: -700, y: -320 };
+  // the same shape, wider, taller, and turned on its side, as from a computer to a phone
+  for (const [width, height] of [
+    [900, 600],
+    [450, 300],
+    [1600, 600],
+    [900, 2000],
+    [375, 500],
+  ]) {
+    const { orbit, offset } = throughView(view, { width, height }, "y");
+    const fit = Math.min(width / 900, height / 600);
+    for (const point of [
+      [0, 0, 0],
+      [1, 0.4, 0.8],
+      [-0.6, 0.2, 1.5],
+    ] as Vec3[]) {
+      const before = project(point, orbit, { width: 900, height: 600 }, seen)!;
+      const after = project(point, orbit, { width, height }, offset)!;
+      expect(after.x - width / 2).toBeCloseTo((before.x - 450) * fit);
+      expect(after.y - height / 2).toBeCloseTo((before.y - 300) * fit);
+    }
+  }
+  expect(throughView(view, { width: 9, height: 6 }, "z").orbit.target).toEqual([0.5, 1, -0]);
 });
 
 const down: Ray = { from: [0.3, 5, 0.2], way: [0, -1, 0] };
