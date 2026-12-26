@@ -1,13 +1,26 @@
 import type { PanZoomTransform } from "path.ux";
 
 import type { VersionInfo } from "../../shared/protocol";
+import type { CommentView } from "../../shared/scene_comment";
 import { prefersStillness } from "../core/shell";
 import { el } from "../editors/parts";
 import type { SceneFeed } from "../model/scene_feed";
 import { TURN_RATE } from "../stage/model_body";
 import type { StageBody } from "../stage/stage_view";
-import { ease, lerp, lerpRatio, mixOrbits, NO_OFFSET, type Offset, type Orbit } from "./camera";
-import type { SceneControls } from "./controls";
+import {
+  ease,
+  lerp,
+  lerpRatio,
+  mixOrbits,
+  NO_OFFSET,
+  project,
+  rayThrough,
+  toScene,
+  type Offset,
+  type Orbit,
+  type Point,
+} from "./camera";
+import type { Found, SceneControls, Subject } from "./controls";
 import { mixLooks, type Look } from "./look";
 import { NoteLayer, type Blend } from "./note_layer";
 import { Player, type Frame } from "./player";
@@ -58,8 +71,8 @@ export class SceneBody implements StageBody, SceneControls, Sitter {
   /** Whether the person has left the view alone for a while. */
   private settled = true;
   private settleTimer: ReturnType<typeof setTimeout> | undefined;
-  private width = 0;
-  private height = 0;
+  width = 0;
+  height = 0;
   private opened = false;
   private waiting = false;
   private frame = 0;
@@ -147,6 +160,58 @@ export class SceneBody implements StageBody, SceneControls, Sitter {
   restoreTime(saved: unknown) {
     this.player.restore(saved as ReturnType<Player["save"]>);
     this.changed();
+  }
+
+  get stepsWait() {
+    return this.player.stepsWait;
+  }
+  set stepsWait(wait: boolean) {
+    this.player.stepsWait = wait;
+    this.redraw();
+  }
+
+  settle(): boolean {
+    this.player.finish();
+    this.swing = undefined;
+    const here = this.hasFiles(this.player.frame) && this.width > 0;
+    if (here) {
+      this.draw(this.player.frame);
+    }
+    this.changed();
+    return here;
+  }
+
+  get seen(): CommentView {
+    const { target, yaw, pitch, distance, fov } = this.orbit(this.current!);
+    const { scale, x, y } = this.offset;
+    return {
+      target: toScene(target, this.history.up),
+      yaw,
+      pitch,
+      distance,
+      fov,
+      size: [this.width, this.height],
+      zoom: scale,
+      pan : [x, y],
+    };
+  }
+
+  findAt(point: Point): Found | undefined {
+    const look = this.current!;
+    const note = this.notes.at(point);
+    if (note) {
+      const words = `Reply to “${look.notes.get(note.id)!.text}”`;
+      return { subject: { note: note.id }, words, box: note.box };
+    }
+    const ray = rayThrough(point, this.orbit(look), this, this.offset);
+    const place = this.world.pick(ray, this.history.state(this.step));
+    const box = { ...point, width: 0, height: 0 };
+    return place && { subject: place, words: decodeURIComponent(place.at.node), box };
+  }
+
+  whereIs(at: NonNullable<Subject["at"]>): Point | undefined {
+    const anchor = this.current && this.world.anchorAt(at, this.history.state(this.step));
+    return anchor && project(anchor.now(), this.orbit(this.current!), this, this.drawnOffset);
   }
 
   /** The caller also fits the stage, which this eases into. */

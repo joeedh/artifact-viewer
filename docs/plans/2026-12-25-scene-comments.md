@@ -1,6 +1,6 @@
 # Comments on 3D scenes
 
-Status: **pressure-tested and revised 2026-12-25. The first of its three parts is built.** This is stage 6 of `2026-12-24-scene-protocol.md`. The
+Status: **pressure-tested and revised 2026-12-25. The first two of its three parts are built.** This is stage 6 of `2026-12-24-scene-protocol.md`. The
 test's results are at the end.
 
 ## What it is
@@ -163,7 +163,12 @@ artifact scene shot gear-fix@1 --comment 3 -o what-they-saw.png
 ## Order
 
 1. **Built.** The store, the messages and `listen`, with the CLI's help and `docs/protocol.md`. Tests use a bare socket.
-2. Picking, the 4 pixel rule, the form and sending.
+2. **Built.** Picking, the 4 pixel rule, the form and sending.
+   - While commenting, a hint lies over the stage. In the status row it made the row taller, and the picture moved between the
+     click and the form.
+   - After sending, the page says whether the agent has the comment by what was delivered. A command stops listening as soon
+     as it has one, so `listening` is false by the time the page hears that its comment arrived.
+   - On a phone the form goes to the top where the bottom would cover the place.
 3. Marks on the stage, the list in Details, `shot --comment`, the skill and `docs/design.md`.
 
 ## Tests
@@ -218,4 +223,4 @@ Failing scenarios it found, all answered above:
 
 - The changes made in this revision.
 - Whether a finished command wakes an idle session, and one that waits longer than 11 minutes.
-- Touch, a real phone, Electron, another device on the LAN, and sleep and waking.
+- A real phone with its on-screen keyboard, Electron, another device on the LAN, and sleep and waking.

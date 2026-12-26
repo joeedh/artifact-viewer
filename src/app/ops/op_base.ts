@@ -3,6 +3,7 @@ import type { PropertySlots } from "path.ux";
 import type { Availability } from "path.ux/uxadapter";
 
 import type { ViewerState } from "../core/appstate";
+import type { Commenting } from "../model/commenting";
 import type { Library } from "../model/library";
 import type { Settings } from "../model/settings";
 import type { View } from "../model/view";
@@ -12,6 +13,7 @@ export type ViewerCtx = ContextLike & {
   state: ViewerState;
   library: Library;
   view: View;
+  comment: Commenting;
   settings: Settings;
   hasDesktopShell: boolean;
   viewerOpen: boolean;
@@ -47,6 +49,10 @@ export const OPENING = [
   "view.playing",
   "view.live",
   "view.cameraFree",
+  "comment.on",
+  "comment.aiming",
+  "comment.writing",
+  "comment.canSend",
   "viewerOpen",
 ];
 

@@ -97,6 +97,16 @@ const toolSorts: Declarations["toolSorts"] = [
     why : "a press on a scene's timeline starts it (timeline.ts press)",
   },
   {
+    tool: "scene.comment_view",
+    sort: "raw handler",
+    why: "Enter runs it while a click on the stage would begin a comment (viewer_editor.ts commentKey)",
+  },
+  ...["scene.send_comment", "scene.drop_comment"].map((tool) => ({
+    tool,
+    sort: "raw handler" as const,
+    why : "a button of the comment's form runs it, and Ctrl+Enter sends (comment_form.ts)",
+  })),
+  {
     tool: "panzoom.pinch",
     sort: "gesture",
     why : "a second touch on the stage starts it (stage_view.ts pinchFrom)",
@@ -189,7 +199,7 @@ const machines: Declarations["machines"] = [
   {
     id         : "stage.drag",
     initial    : "idle",
-    transitions: (_p, fact) => [
+    transitions: (p, fact) => [
       {
         from: "idle",
         on  : "press",
@@ -199,6 +209,13 @@ const machines: Declarations["machines"] = [
       },
       { from: "idle", on: "press", to: "idle" },
       { from: "dragging", on: "move", to: "dragging", does: "drag.move" },
+      {
+        from: "dragging",
+        on  : "release",
+        to  : "idle",
+        when: p.eq("comment.on", true),
+        does: "stage.click",
+      },
       { from: "dragging", on: "release", to: "idle" },
       { from: "dragging", on: "cancel", to: "idle", does: "drag.restore", restores: true },
       { from: "dragging", on: "key:Escape", to: "idle", does: "drag.restore", restores: true },
@@ -209,8 +226,11 @@ const machines: Declarations["machines"] = [
       "drag.start"  : [],
       "drag.move"   : ["view.cameraFree"],
       "drag.restore": ["view.cameraFree"],
+      // it opens the form, and what was moving comes to rest
+      "stage.click" : ["comment.aiming", "comment.writing", "comment.canSend", ...TIMELINE],
     },
     unreadable: [
+      "a press on a scene is a drag only once it has moved 4 pixels, or 10 by touch, and a click only if it has not (view_ops.ts DragViewOp); the language has no distances",
       "a left drag turns a model and moves a picture, and a right or middle drag moves either (stage_view.ts press); the language reads no difference between turning and moving, since neither changes a term",
       "a second touch while the first is down starts panzoom.pinch (stage_view.ts pinchFrom); the language has no second pointer",
     ],
@@ -247,9 +267,13 @@ function availability(): Record<string, Availability> {
 
 const presenceConditions: Declarations["presenceConditions"] = (p) => [
   {
-    nodes: ["scene.step(dir=-1)", "scene.play()", "scene.step(dir=1)", "scene.live()"].map(
-      (command) => `artifact_viewer/cmd:${command}`
-    ),
+    nodes: [
+      "scene.step(dir=-1)",
+      "scene.play()",
+      "scene.step(dir=1)",
+      "scene.live()",
+      "scene.comment()",
+    ].map((command) => `artifact_viewer/cmd:${command}`),
     when : p.eq("view.hasSteps", true),
     why  : "the bar under the stage shows only for a scene with steps (scene_bar.ts show)",
   },

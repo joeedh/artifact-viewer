@@ -1,5 +1,6 @@
 import type { DataAPI, DataStruct } from "path.ux";
 
+import { Commenting } from "../model/commenting";
 import { Artifact, Library, Project } from "../model/library";
 import { Backdrops, Settings } from "../model/settings";
 import { View } from "../model/view";
@@ -19,6 +20,9 @@ export class ViewerContext {
   }
   get view(): View {
     return this.state.view;
+  }
+  get comment(): Commenting {
+    return this.state.commenting;
   }
   get settings(): Settings {
     return this.state.settings;
@@ -47,6 +51,7 @@ export class ViewerContext {
   static defineAPI(api: DataAPI, st: DataStruct): DataStruct {
     st.struct("library", "library", "Library", libraryStruct(api));
     st.struct("view", "view", "View", viewStruct(api));
+    st.struct("comment", "comment", "Comment", commentStruct(api));
     st.struct("settings", "settings", "Settings", settingsStruct(api));
     st.bool("connected", "connected", "Connected").readOnly().noUndo();
     st.string("lastRefusal", "lastRefusal", "Last refusal").readOnly().noUndo();
@@ -65,6 +70,15 @@ function settingsStruct(api: DataAPI) {
   st.enum("backdrop", "backdrop", Backdrops, "Backdrop", "What lies behind a picture or a model")
     .uiNames({ GREY: "Grey", BLACK: "Black", WHITE: "White", CHECKER: "Checkered" })
     .noUndo();
+  return st;
+}
+
+function commentStruct(api: DataAPI) {
+  const st = api.mapStruct(Commenting, true);
+  st.bool("on", "on", "Commenting").readOnly().noUndo();
+  st.bool("aiming", "aiming", "Choosing what to comment on").readOnly().noUndo();
+  st.bool("writing", "writing", "Writing a comment").readOnly().noUndo();
+  st.bool("canSend", "canSend", "Has a comment to send").readOnly().noUndo();
   return st;
 }
 

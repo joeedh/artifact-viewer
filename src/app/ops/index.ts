@@ -1,5 +1,6 @@
 import { ToolOp } from "path.ux";
 
+import { CommentOp, CommentViewOp, DropCommentOp, SendCommentOp } from "./comment_ops";
 import { TailscaleQrOp } from "./connection_ops";
 import { CopyNameOp, DownloadOp, OpenInBrowserOp, ShowInFolderOp } from "./file_ops";
 import {
@@ -39,6 +40,10 @@ export const viewerOps = [
   LiveOp,
   AgentCameraOp,
   ScrubOp,
+  CommentOp,
+  CommentViewOp,
+  SendCommentOp,
+  DropCommentOp,
   BackOp,
   DetailsOp,
   TailscaleQrOp,

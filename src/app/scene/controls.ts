@@ -1,4 +1,20 @@
-/** What the timeline and its commands see of a scene, and do to it. */
+import type { CommentView, NewComment } from "../../shared/scene_comment";
+import type { Point } from "./camera";
+import type { Box } from "./notes";
+
+/** What a comment is about: a place, an agent's note, or, with neither, the view as a whole. */
+export type Subject = Pick<NewComment, "at" | "hit" | "note">;
+
+/** What the person pointed at. */
+export interface Found {
+  readonly subject: Subject;
+  /** What it is, in words. */
+  readonly words: string;
+  /** Where it is on the stage, in CSS pixels. */
+  readonly box: Box;
+}
+
+/** What the timeline, comments and their commands see of a scene, and do to it. */
 export interface SceneControls {
   /** The step on screen, from 1, or 0 before the first. */
   readonly step: number;
@@ -25,4 +41,15 @@ export interface SceneControls {
   /** Where the timeline is, for a scrub that is taken back. */
   saveTime(): unknown;
   restoreTime(saved: unknown): void;
+
+  /** While true, steps that come wait to be shown. */
+  stepsWait: boolean;
+  /** Ends any move at once, so that the picture is of one step. Answers whether its files are here. */
+  settle(): boolean;
+  /** The camera the person sees through, and their zoom and pan. */
+  readonly seen: CommentView;
+  /** What is at a point of the stage, once the scene has settled. */
+  findAt(point: Point): Found | undefined;
+  /** Where on the stage a place of the step on screen is now. */
+  whereIs(at: NonNullable<Subject["at"]>): Point | undefined;
 }

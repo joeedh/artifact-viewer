@@ -3,11 +3,13 @@ import { isMobileUI, simple } from "path.ux";
 import type { Reach, ServerMessage } from "../../shared/protocol";
 import { LibraryEditor } from "../editors/library/library_editor";
 import { PhoneShell } from "../editors/phone/phone_shell";
+import { Commenting } from "../model/commenting";
 import { Connection, socketUrl } from "../model/connection";
 import { Library, type Artifact } from "../model/library";
 import { SceneFeed } from "../model/scene_feed";
 import { Settings, type SettingsStore } from "../model/settings";
 import { View } from "../model/view";
+import type { Point } from "../scene/camera";
 import { SceneBody } from "../scene/scene_body";
 import { Studio } from "../scene/studio";
 import { activeStage } from "../stage/stage_view";
@@ -25,6 +27,11 @@ export class ViewerState extends simple.AppState {
   readonly library = new Library(() => this.api.notifyChange());
   readonly view = new View(this.library);
   readonly settings: Settings;
+  /** What the person is writing about the scene that is open. */
+  readonly commenting = new Commenting(
+    (message) => this.connection?.send(message),
+    () => this.commentingChanged()
+  );
   readonly thumbnails = new ThumbnailMaker((id, version, data, step) =>
     this.connection?.send({ type: "thumb", id, version, data, step })
   );
@@ -44,6 +51,8 @@ export class ViewerState extends simple.AppState {
   /** The steps of the scene that is open. */
   private feed: SceneFeed | undefined;
   private connection: Connection | undefined;
+  /** Whether something arrived that "Follow newest" would have opened over an open form. */
+  private followsLater = false;
   /** Draws scenes for the agents that ask. */
   private readonly studio = new Studio({
     send     : (message, data) => this.connection?.send(message, data),
@@ -84,6 +93,7 @@ export class ViewerState extends simple.AppState {
         this.everConnected ||= open;
         if (open) {
           this.feed?.ask();
+          this.commenting.resend();
         }
         this.api.notifyChange();
       }
@@ -100,7 +110,7 @@ export class ViewerState extends simple.AppState {
         if (first) {
           this.openFirst();
         } else if (this.settings.follow && !this.phone) {
-          this.openNewest();
+          this.whenNotWriting(() => this.openNewest());
         }
         break;
       }
@@ -130,11 +140,13 @@ export class ViewerState extends simple.AppState {
         console.warn(message.message);
         break;
     }
+    this.commenting.receive(message, this.view.current?.id);
     this.api.notifyChange();
   }
 
   /** Starts reading a scene's steps, in place of those of the last scene that was open. */
   openFeed(id: string, version: number): SceneFeed {
+    this.commenting.forgetScene();
     this.feed = new SceneFeed(id, version, (message) => this.connection?.send(message));
     return this.feed;
   }
@@ -145,6 +157,8 @@ export class ViewerState extends simple.AppState {
 
   /** Opens `artifact` at `version`, or at its newest. */
   open(artifact: Artifact, version = artifact.newest.version) {
+    this.followsLater = false;
+    this.commenting.stop();
     this.view.artifact = artifact.uid;
     this.view.version = version;
     this.view.clearStage();
@@ -155,6 +169,26 @@ export class ViewerState extends simple.AppState {
       history.replaceState(null, "", hash);
     }
     this.api.notifyChange();
+  }
+
+  /** Opens the form for a comment on what is at a point of the stage, or on the view as a whole. */
+  writeAbout(point?: Point) {
+    const scene = activeStage()?.body?.scene;
+    const { current, version } = this.view;
+    if (!scene || !current || !scene.settle() || scene.step === 0) {
+      this.showRefusal("The scene is still loading");
+      return;
+    }
+    const found = point && scene.findAt(point);
+    this.commenting.write({
+      scene: current.id,
+      version,
+      step   : scene.step,
+      view   : scene.seen,
+      subject: found?.subject ?? {},
+      words  : found?.words ?? "The whole view",
+      box    : found?.box,
+    });
   }
 
   /** Records the reason a refused command gave, and clears it after a while. */
@@ -189,6 +223,30 @@ export class ViewerState extends simple.AppState {
     }
   }
 
+  // what the person is writing about stays open, and what came meanwhile is opened after
+  private whenNotWriting(open: () => void) {
+    if (this.commenting.writing) {
+      this.followsLater = true;
+    } else {
+      open();
+    }
+  }
+
+  private commentingChanged() {
+    const { writing } = this.commenting;
+    const scene = activeStage()?.body?.scene;
+    if (scene && scene.stepsWait !== writing) {
+      scene.stepsWait = writing;
+    }
+    if (!writing && this.followsLater) {
+      this.followsLater = false;
+      if (this.settings.follow) {
+        this.openNewest();
+      }
+    }
+    this.api.notifyChange();
+  }
+
   private openNewest() {
     const newest = this.library.shown[0];
     if (newest && (newest.uid !== this.view.artifact || this.view.hasLaterVersion)) {
@@ -200,7 +258,7 @@ export class ViewerState extends simple.AppState {
   private followTo(artifact: Artifact) {
     const shows = this.library.shown.includes(artifact);
     if (this.settings.follow && shows && (!this.phone || this.phone.viewerOpen)) {
-      this.open(artifact);
+      this.whenNotWriting(() => this.open(artifact));
     }
   }
 }

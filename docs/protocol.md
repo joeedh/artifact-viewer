@@ -67,11 +67,11 @@ first. Phones come last. After 10 seconds it asks another page too, and after 45
 it answers `no-viewer` at once.
 
 **Comments** are what the user says about a scene. They belong to its name and not to one version, are counted
-from 1, and are only ever added to. The types are in `src/shared/scene_comment.ts`. No page sends any yet; that is
-the next part of `docs/plans/2026-12-25-scene-comments.md`.
+from 1, and are only ever added to. The types are in `src/shared/scene_comment.ts`.
 
 - A page sends `comment { ref, id, key, comment }` → `commented { ref, number }`. The same `key` again answers the same number,
-  so a resend is harmless.
+  so a resend is harmless. A page sends again when its connection was lost before the answer came.
+- A comment's `view` holds the camera's target in the scene's own axes, and its angles in radians.
 - After the `scene-log` a page gets `comments { id, comments, delivered, read, listening }`, then `comment-added { id, comment }`
   and `comment-state { id, delivered, read, listening }` for each change. With `once` it gets none of these.
 - An agent sends `scene-listen { ref, name, after?, wait? }` → `heard { ref, comments }`. `after` is the number of the last comment

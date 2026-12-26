@@ -20,7 +20,7 @@ export interface Values {
 }
 
 /** How far outside its range an infinite value is put. */
-const FAR = 1e6;
+export const FAR = 1e6;
 
 const values = new WeakMap<Numbers, Values>();
 const whole = new WeakMap<NumberArray, Uint32Array>();

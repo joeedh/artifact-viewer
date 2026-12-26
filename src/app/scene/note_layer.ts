@@ -1,9 +1,18 @@
 import { el } from "../editors/parts";
-import { ease, eyeOf, project, type Offset, type Orbit } from "./camera";
+import { ease, eyeOf, project, type Offset, type Orbit, type Point } from "./camera";
 import { layOutLegend, legendWords, paintLegend } from "./legend";
 import type { Look } from "./look";
 import { letteringOf, paintNotes, type NoteStyle } from "./note_paint";
-import { arrange, mixArranged, NOTHING, type Arranged, type Size } from "./notes";
+import {
+  arrange,
+  contains,
+  mixArranged,
+  NOTE,
+  NOTHING,
+  type Arranged,
+  type Box,
+  type Size,
+} from "./notes";
 import { legendOf } from "./shape_looks";
 
 /** Two looks and how far the picture is from one to the other. */
@@ -40,6 +49,8 @@ export class NoteLayer {
   private shown = NOTHING;
   private glide: { from: Arranged; length: number; done: number } | undefined;
   private painted = false;
+  /** Where the points of the notes were last drawn. */
+  private tips: ReadonlyMap<string, Point | undefined> = new Map();
 
   /** The notes whose points are covered, as far as they have been looked at. */
   private readonly behind = new Set<string>();
@@ -99,6 +110,7 @@ export class NoteLayer {
     const isEmpty = look.notes.size === 0 && look.tints.length === 0;
     if (isEmpty && !this.painted) {
       this.shown = NOTHING;
+      this.tips = new Map();
       return;
     }
     const g = this.canvas.getContext("2d")!;
@@ -135,6 +147,7 @@ export class NoteLayer {
       behind: this.behind.has(id),
     }));
     paintNotes(g, this.shown, notes, style, 1);
+    this.tips = new Map(notes.map(({ id, tip }) => [id, tip]));
     const legend = legendFor(look);
     if (legend) {
       paintLegend(g, legend, style, 1);
@@ -168,6 +181,36 @@ export class NoteLayer {
       this.behind.delete(id);
     }
     return this.unchecked.length > 0 || behind !== before;
+  }
+
+  /** The note whose bubble, number or line in the list is at a point of the stage. */
+  at(point: Point): { id: string; box: Box } | undefined {
+    const { bubbles, numbers, caption } = this.shown;
+    // what was drawn last lies on top
+    for (const [id, tip] of [...this.tips].reverse()) {
+      const reach = NOTE.dot;
+      const dot = tip &&
+        numbers.has(id) && {
+          x     : tip.x - reach,
+          y     : tip.y - reach,
+          width : reach * 2,
+          height: reach * 2,
+        };
+      const box = bubbles.get(id) ?? dot;
+      if (box && contains(box, point)) {
+        return { id, box };
+      }
+    }
+    let y = (caption?.y ?? 0) + NOTE.padY;
+    for (const { number, lines } of caption?.rows ?? []) {
+      const box = { ...caption!, y, height: NOTE.line * lines.length };
+      const id = [...numbers].find(([, one]) => one === number)?.[0];
+      if (id !== undefined && contains(box, point)) {
+        return { id, box };
+      }
+      y += box.height;
+    }
+    return undefined;
   }
 
   private tell(look: Look) {

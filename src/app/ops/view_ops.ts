@@ -82,15 +82,22 @@ export class ActualSizeOp extends ViewerOp {
 /** What a drag on the stage does. */
 export type DragKind = "pan" | "turn";
 
+/** How far a press on a scene may move, in pixels, and still be a click. */
+const CLICK = { mouse: 4, touch: 10 };
+
 /**
  * Drags the stage: moves the picture, or turns the model. Escape and a cancelled pointer put the
- * view back. A second finger ends the drag the same way and pinches instead.
+ * view back. A second finger ends the drag the same way and pinches instead. A press on a scene
+ * that hardly moves is a click, and leaves the camera to the agent.
  */
 export class DragViewOp extends ViewerOp {
   private stage: StageView | undefined;
   private kind: DragKind = "pan";
   private start: ReturnType<StageView["saveView"]> | undefined;
   private readonly last = { x: 0, y: 0 };
+  /** How far the pointer may still go without dragging anything. */
+  private slack = 0;
+  private clicks = false;
 
   static tooldef() {
     return {
@@ -107,20 +114,31 @@ export class DragViewOp extends ViewerOp {
     op.stage = stage;
     op.kind = kind;
     op.start = stage.saveView();
+    if (stage.body?.scene) {
+      op.slack = e.pointerType === "touch" ? CLICK.touch : CLICK.mouse;
+      op.clicks = e.button === 0;
+    }
     op.follow(e);
     return op;
   }
 
   on_pointermove(e: PointerEvent) {
-    if (this.isOwn(e)) {
-      this.stage?.dragBy(this.kind, e.clientX - this.last.x, e.clientY - this.last.y);
+    const [dx, dy] = [e.clientX - this.last.x, e.clientY - this.last.y];
+    if (this.isOwn(e) && Math.hypot(dx, dy) >= this.slack) {
+      this.slack = 0;
+      this.clicks = false;
+      this.stage?.dragBy(this.kind, dx, dy);
       this.follow(e);
     }
   }
 
   on_pointerup(e: PointerEvent) {
     if (this.isOwn(e)) {
+      const { stage, clicks } = this;
       this.modalEnd(false);
+      if (clicks) {
+        stage?.clickAt(e);
+      }
     }
   }
 

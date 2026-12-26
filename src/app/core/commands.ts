@@ -38,6 +38,8 @@ export const COMMAND_GROUPS: readonly CommandGroup[] = [
       T.LIVE,
       Menu.SEP,
       T.AGENT_CAMERA,
+      Menu.SEP,
+      T.COMMENT,
     ],
   },
   {
@@ -79,6 +81,7 @@ export function addScreenKeys(keymap: KeyMap | undefined) {
     [".", T.STEP_ON],
     ["L", T.LIVE],
     ["C", T.AGENT_CAMERA],
+    ["M", T.COMMENT],
   ];
   for (const [key, path] of keys) {
     keymap?.add(new HotKey(key, [], path));

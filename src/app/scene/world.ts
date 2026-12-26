@@ -2,11 +2,18 @@ import * as THREE from "three";
 
 import { extensionOf } from "../../shared/kinds";
 import type { UpAxis, VersionInfo } from "../../shared/protocol";
-import type { MaterialState, ModelSource, NodeState, Patch, Vec3 } from "../../shared/scene";
+import type {
+  MaterialState,
+  ModelSource,
+  NodeState,
+  NoteAnchor as Pin,
+  Patch,
+  Vec3,
+} from "../../shared/scene";
 import { KEY_LIGHT, dropRenderer, makeRenderer, ROOM_LIGHT } from "../stage/model_scene";
 import { usualUp } from "../stage/model_load";
 import { modelOf } from "./addresses";
-import { anchorOf } from "./anchors";
+import { anchorOf, type Surroundings } from "./anchors";
 import { SceneAssets, textureKey } from "./assets";
 import {
   axesOf,
@@ -18,10 +25,12 @@ import {
   toDrawing,
   type Direction,
   type Orbit,
+  type Ray,
 } from "./camera";
-import type { Look, MaterialLook, NodeLook, NoteLook, Part, RenderLook } from "./look";
+import type { Look, MaterialLook, NodeLook, NoteAnchor, NoteLook, Part, RenderLook } from "./look";
 import { isDrawn, type Drawn, type MeshPart } from "./mesh_part";
 import type { NodePart, SceneModel } from "./model";
+import { pick, placeOf, type Place } from "./pick";
 import type { MeshField } from "./shape";
 import { arraysOf, shapesOf } from "./shape_looks";
 import type { SceneState } from "./state";
@@ -146,6 +155,18 @@ export class World {
   /** The fields of a state's meshes that fit them. */
   fieldsOf(state: SceneState): ReadonlyMap<MeshPart, readonly MeshField[]> {
     return this.shapesOf(state, this.modelsOf(state), []).fields;
+  }
+
+  /** The place that a ray meets first in the drawing of `state`, which is on screen. */
+  pick(ray: Ray, state: SceneState): Place | undefined {
+    const hit = pick(this.root, ray);
+    return hit && placeOf(hit, this.modelsOf(state).values(), this.fieldsOf(state));
+  }
+
+  /** Follows a place as the drawing of `state` moves. */
+  anchorAt(pin: Pin, state: SceneState): NoteAnchor | undefined {
+    const anchor = anchorOf(pin, this.around(state, this.modelsOf(state), []));
+    return typeof anchor === "string" ? undefined : anchor;
   }
 
   /** A camera on the given side that shows everything in the look on screen. */
@@ -318,15 +339,7 @@ export class World {
     problems: string[]
   ) {
     const looks = new Map<string, NoteLook>();
-    const around = {
-      up      : this.up,
-      root    : this.root,
-      find    : (address: string) => this.find(address, state, models, problems),
-      meshOf: (object: THREE.Object3D) =>
-        [...models.values()].map(({ meshes }) => meshes.get(object)).find(Boolean),
-      middleOf: (object: THREE.Object3D) =>
-        this.boundsOf(object)?.getCenter(new THREE.Vector3()).toArray() as Vec3 | undefined,
-    };
+    const around = this.around(state, models, problems);
     if (Object.keys(state.notes).length > 0) {
       this.scene.updateMatrixWorld(true);
     }
@@ -343,6 +356,22 @@ export class World {
       }
     }
     return looks;
+  }
+
+  private around(
+    state: SceneState,
+    models: ReadonlyMap<string, SceneModel>,
+    problems: string[]
+  ): Surroundings {
+    return {
+      up      : this.up,
+      root    : this.root,
+      find    : (address) => this.find(address, state, models, problems),
+      meshOf: (object) =>
+        [...models.values()].map(({ meshes }) => meshes.get(object)).find(Boolean),
+      middleOf: (object) =>
+        this.boundsOf(object)?.getCenter(new THREE.Vector3()).toArray() as Vec3 | undefined,
+    };
   }
 
   private find(

@@ -28,6 +28,8 @@ export interface Frame {
 export class Player {
   live = true;
   playing = false;
+  /** While true, steps that come wait, and a live scene goes on with them after. */
+  stepsWait = false;
   private at = 0;
   private glide: Glide | undefined;
 
@@ -52,7 +54,7 @@ export class Player {
   }
 
   get moving(): boolean {
-    return this.playing || this.glide !== undefined || (this.live && this.behind > 0);
+    return this.playing || this.glide !== undefined || this.follows;
   }
 
   get frame(): Frame {
@@ -85,7 +87,7 @@ export class Player {
         this.live = true;
       }
     }
-    if (this.live && this.behind > 0) {
+    if (this.follows) {
       const to = this.behind > MOST_WAITING ? this.history.count : this.step + 1;
       this.glideTo(to, this.behind > MOST_WAITING ? JUMP_MS : this.lengthOf(to));
     }
@@ -99,7 +101,7 @@ export class Player {
 
   /** Moves to the newest step in one go, for a page that was hidden while steps came. */
   catchUp() {
-    if (this.live && this.behind > 0) {
+    if (this.follows) {
       this.glideTo(this.history.count, JUMP_MS);
     }
   }
@@ -114,6 +116,13 @@ export class Player {
 
   pause() {
     this.playing = false;
+  }
+
+  /** Comes to rest at once, at the step shown or being moved to. */
+  finish() {
+    this.at = this.endOf(this.step);
+    this.playing = false;
+    this.glide = undefined;
   }
 
   stepBy(dir: number) {
@@ -143,6 +152,10 @@ export class Player {
 
   restore({ at, live, playing }: ReturnType<Player["save"]>) {
     Object.assign(this, { at, live, playing, glide: undefined });
+  }
+
+  private get follows() {
+    return this.live && !this.stepsWait && this.behind > 0;
   }
 
   private get behind() {

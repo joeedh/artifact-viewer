@@ -24,8 +24,9 @@ export const MAX_COMMENTS = 1000;
 
 /** What the person saw: the camera, and their own zoom and pan over it. */
 export interface CommentView {
+  /** In the scene's own axes. */
   target: Vec3;
-  /** In radians, as is `pitch`. */
+  /** In radians from the front to the right, as `from` in a camera has it. So is `pitch`, upward. */
   yaw: number;
   pitch: number;
   distance: number;

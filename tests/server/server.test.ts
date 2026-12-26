@@ -187,6 +187,7 @@ test("one store has one server, and the port goes to the next free one", async (
     AlreadyRunningError
   );
   const other = await testServer({ port: t.server.port });
-  expect(other.server.port).toBe(t.server.port + 1);
+  // not always the very next, which a test file that runs at the same time may have
+  expect(other.server.port).toBeGreaterThan(t.server.port);
   await other.stop();
 });

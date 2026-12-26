@@ -25,7 +25,8 @@ import { SceneBody } from "../../scene/scene_body";
 import type { StageBody, StageView } from "../../stage/stage_view";
 import "../../stage/stage_view";
 import { PART_FLAGS } from "../library/library_editor";
-import { applyThemeVariables, bar, BASE_CSS, el, fillWithColumn } from "../parts";
+import { applyThemeVariables, bar, BASE_CSS, el, fillWithColumn, runTool } from "../parts";
+import { COMMENT_CSS, CommentForm } from "./comment_form";
 import { SceneBar } from "./scene_bar";
 
 const CSS = `
@@ -48,7 +49,10 @@ ${BASE_CSS}
 .status { flex: none; display: flex; gap: 16px; padding: 4px 12px; min-height: 26px;
   background: var(--rail); color: var(--ink-dim); font-variant-numeric: tabular-nums; }
 .status .refusal { color: var(--ink); font-weight: 600; }
-`;
+${COMMENT_CSS}`;
+
+const TYPING = "input, textarea, button, button-x, [contenteditable]";
+const AIMING = "a place or a note to comment on it, or the background for the whole view.";
 
 /** The viewer: the open artifact, on the stage or as a document. */
 export class ViewerEditor<CTX extends IContextBase = IContextBase> extends simple.Editor<CTX> {
@@ -62,11 +66,16 @@ viewer.ViewerEditor {
   private readonly zoomText = el("span");
   private readonly factText = el("span");
   private readonly refusalText = el("span", "refusal");
+  /** Over the stage, since a line under it would move the picture that is pointed at. */
+  private readonly hint = el("div", "hint");
   private stage: StageView<CTX> | undefined;
   private sceneBar: SceneBar | undefined;
+  private commentForm: CommentForm | undefined;
+  private readonly resized = new ResizeObserver(() => this.commentForm?.resize());
   private document: DocumentView | undefined;
   private shownToken = "";
   private shownTitle = "";
+  private commentingShown = false;
 
   static define() {
     return {
@@ -111,7 +120,9 @@ viewer.ViewerEditor {
     this.stage.parentWidget = container as never;
     this.stage.hidden = true;
     this.stage.onview = () => this.reportStage();
+    this.stage.onclickscene = (at) => this.clickScene(at);
     this.well.append(this.stage);
+    this.addCommenting();
 
     this.sceneBar = new SceneBar(container, this.ctx);
 
@@ -129,6 +140,72 @@ viewer.ViewerEditor {
       bottom.listenum("settings.backdrop");
       bottom.tool(T.OLDER);
     }
+  }
+
+  private addCommenting() {
+    this.hint.setAttribute("role", "status");
+    this.well.append(this.hint);
+    this.commentForm = new CommentForm(this.well, this.ctx);
+    this.resized.observe(this.well);
+    this.well.addEventListener("mousedown", (e) => {
+      // turning the view while writing must not take the focus from the text
+      if (viewerCtx(this.ctx).comment.writing && !this.commentForm!.contains(e.composedPath()[0])) {
+        e.preventDefault();
+      }
+    });
+    window.addEventListener("keydown", this.commentKey);
+  }
+
+  override remove() {
+    window.removeEventListener("keydown", this.commentKey);
+    this.resized.disconnect();
+    super.remove();
+  }
+
+  // raw-listener: these keys mean something only while commenting, and a key of the screen would
+  // take them from every other part of the page
+  private readonly commentKey = (e: KeyboardEvent) => {
+    const { comment, toolstack } = viewerCtx(this.ctx);
+    const isTyping = e.composedPath().some((on) => on instanceof Element && on.matches(TYPING));
+    if (!comment.on || isTyping || (toolstack as { modal_running?: boolean }).modal_running) {
+      return;
+    }
+    if (e.key === "Escape") {
+      void runTool(this.ctx, T.COMMENT);
+    } else if (e.key === "Enter" && comment.aiming) {
+      e.preventDefault();
+      // at once, so that the next key is already part of the text
+      void runTool(this.ctx, T.COMMENT_VIEW).then(() => this.showCommenting());
+    }
+  };
+
+  private clickScene(at: { x: number; y: number }) {
+    const { state, comment } = viewerCtx(this.ctx);
+    if (comment.on) {
+      state.writeAbout(at);
+      // at once, since a phone shows its keyboard only for a focus given during the touch
+      this.showCommenting();
+    }
+  }
+
+  private showCommenting() {
+    const { comment } = viewerCtx(this.ctx);
+    if (this.stage?.toggleAttribute("data-aiming", comment.on) !== this.commentingShown) {
+      this.commentingShown = comment.on;
+      // Enter now means the view as a whole, and not the button that was pressed
+      let focused = document.activeElement;
+      while (focused?.shadowRoot?.activeElement) {
+        focused = focused.shadowRoot.activeElement;
+      }
+      if (comment.on && focused instanceof HTMLElement) {
+        focused.blur();
+      }
+    }
+    this.sceneBar?.setCommenting(comment.on);
+    this.commentForm?.show();
+    this.commentForm?.follow(this.stage?.body?.scene);
+    const verb = isMobileUI() ? "Tap" : "Click";
+    setText(this.hint, comment.aiming ? `${verb} ${AIMING}` : comment.news);
   }
 
   private addTitle(row: Container<CTX>) {
@@ -159,6 +236,7 @@ viewer.ViewerEditor {
     const zoom = view.zoomable ? `${Math.round(view.zoom * 100)}%` : "";
     setText(this.zoomText, zoom);
     setText(this.refusalText, state.lastRefusal);
+    this.showCommenting();
   }
 
   private async show(version: VersionInfo | undefined) {
@@ -259,6 +337,7 @@ viewer.ViewerEditor {
       cameraFree   : scene?.cameraFree ?? false,
     };
     this.sceneBar?.show(scene);
+    this.commentForm?.follow(scene);
     setText(this.factText, body.describe());
     const changed = Object.entries(view.stage).some(
       ([name, value]) => before[name as keyof typeof before] !== value

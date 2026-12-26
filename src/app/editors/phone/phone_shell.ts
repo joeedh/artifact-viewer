@@ -60,6 +60,7 @@ export class PhoneShell {
     }
     if (this.viewerOpen) {
       this.viewerOpen = false;
+      this.state.commenting.stop();
       this.area.switchEditor(LibraryEditor);
       this.state.api.notifyChange();
     }

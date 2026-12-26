@@ -120,6 +120,28 @@ export function project(
   return { x: x * offset.scale + offset.x, y: y * offset.scale + offset.y };
 }
 
+/** A line of sight: where it starts, and its direction, which has a length of 1. */
+export interface Ray {
+  readonly from: Vec3;
+  readonly way: Vec3;
+}
+
+/** The line from the camera through a point of the picture, which `project` would put there. */
+export function rayThrough(
+  point: Point,
+  orbit: Orbit,
+  { width, height }: { width: number; height: number },
+  offset = NO_OFFSET
+): Ray {
+  const { right, up, back } = axesOf(orbit.yaw, orbit.pitch);
+  const view = reach(orbit.fov, width / height);
+  const x = (((point.x - offset.x) / offset.scale / width) * 2 - 1) * view.across;
+  const y = (1 - ((point.y - offset.y) / offset.scale / height) * 2) * view.up;
+  const way = back.map((n, i) => right[i] * x + up[i] * y - n);
+  const length = Math.hypot(...way);
+  return { from: eyeOf(orbit), way: way.map((n) => n / length) as Vec3 };
+}
+
 /** A camera that stands on the given side and shows all of `points`, three numbers for each. */
 export function frame(
   points: ArrayLike<number>,

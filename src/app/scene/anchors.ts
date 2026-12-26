@@ -4,13 +4,12 @@ import type { UpAxis } from "../../shared/protocol";
 import type { NoteAnchor as Pin, Vec3 } from "../../shared/scene";
 import { toDrawing } from "./camera";
 import type { NoteAnchor } from "./look";
-import { drawnIn, isDrawn, type MeshPart } from "./mesh_part";
+import { drawnIn, type MeshPart } from "./mesh_part";
 import type { NodePart } from "./model";
+import { hitsAlong, isSolid } from "./pick";
 
 /** How much nearer than its point, as a share of the distance, a thing must be to cover it. */
 const CLEAR = 0.005;
-/** A surface more see-through than this covers nothing. */
-const SOLID = 0.5;
 
 export interface Surroundings {
   readonly up: UpAxis;
@@ -100,15 +99,5 @@ function covering(root: THREE.Object3D, eye: Vec3, point: Vec3): THREE.Object3D 
   const way = new THREE.Vector3(...point).sub(from);
   const distance = way.length();
   const ray = new THREE.Raycaster(from, way.normalize(), 0, distance * (1 - CLEAR));
-  const meshes: THREE.Object3D[] = [];
-  root.traverseVisible((object) => {
-    if (object instanceof THREE.Mesh && isDrawn(object)) {
-      meshes.push(object);
-    }
-  });
-  return ray.intersectObjects(meshes, false).find(({ object, face }) => {
-    const { material } = object as THREE.Mesh;
-    const hit = Array.isArray(material) ? material[face?.materialIndex ?? 0] : material;
-    return hit.opacity >= SOLID && !(hit as THREE.MeshBasicMaterial).wireframe;
-  })?.object;
+  return hitsAlong(ray, root).find(isSolid)?.object;
 }

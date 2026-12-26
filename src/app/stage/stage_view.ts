@@ -59,6 +59,8 @@ export class StageView<CTX extends IContextBase = IContextBase> extends UIBase<C
   readonly transform = new PanZoomTransform();
   /** Called when the view has moved or zoomed. */
   onview: () => void = () => {};
+  /** Called for a click on a scene, with its place on the stage in CSS pixels. */
+  onclickscene: (at: { x: number; y: number }) => void = () => {};
 
   // true until the person moves the view, so that a resized stage fits again
   private fitted = true;
@@ -77,6 +79,7 @@ export class StageView<CTX extends IContextBase = IContextBase> extends UIBase<C
       :host { display: block; position: absolute; inset: 0; overflow: hidden; touch-action: none;
         cursor: grab; user-select: none; -webkit-user-select: none; }
       :host([hidden]) { display: none; }
+      :host([data-aiming]) { cursor: crosshair; }
       `
     );
   }
@@ -187,6 +190,11 @@ export class StageView<CTX extends IContextBase = IContextBase> extends UIBase<C
       this.fitted = false;
     }
     this.moved();
+  }
+
+  clickAt(e: PointerEvent) {
+    const { x, y } = this.getBoundingClientRect();
+    this.onclickscene({ x: e.clientX - x, y: e.clientY - y });
   }
 
   saveView() {

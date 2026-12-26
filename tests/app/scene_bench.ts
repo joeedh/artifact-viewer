@@ -61,12 +61,19 @@ export async function tell(first: SceneStep, ...steps: SceneStep[]) {
   return { scene, asset };
 }
 
-export async function open(query = "", options: Parameters<Browser["newContext"]>[0] = {}) {
+export async function open(
+  query = "",
+  options: Parameters<Browser["newContext"]>[0] = {},
+  prepare: (page: Page) => Promise<void> = async () => {}
+) {
   const context = await browser.newContext({ viewport: { width: 1100, height: 700 }, ...options });
   const page = await context.newPage();
+  // under the limit of a test, so that a failure names its line
+  page.setDefaultTimeout(8000);
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
   page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
+  await prepare(page);
   await page.goto(`${t.server.url}${query}#demo/s1/${name}`);
   return { page, errors };
 }
@@ -120,18 +127,29 @@ export function redIn(page: Page, png: Buffer) {
 
 /** Puts the timeline where `step` has come to rest. */
 export function seek(page: Page, step: number) {
-  return page.evaluate((s) => {
-    const find = (root: any): any => {
-      for (const child of [...(root.shadowRoot ?? root).children]) {
-        const found = child.body?.scene ?? find(child);
-        if (found) {
-          return found;
+  return withScene(page, (scene, s) => scene.seek(scene.stops[s - 1]), step);
+}
+
+/** Runs a function in the page with the controls of the scene that is open. */
+export function withScene<A, R>(page: Page, what: (scene: any, given: A) => R, given: A) {
+  const code = `(${what.toString()})(scene, given)`;
+  return page.evaluate(
+    ([body, given]) => {
+      const find = (root: any): any => {
+        for (const child of [...(root.shadowRoot ?? root).children]) {
+          const found = child.body?.scene ?? find(child);
+          if (found) {
+            return found;
+          }
         }
-      }
-    };
-    const scene = find((window as any).C.state.screen);
-    scene.seek(scene.stops[s - 1]);
-  }, step);
+      };
+      return new Function("scene", "given", `return ${body}`)(
+        find((window as any).C.state.screen),
+        given
+      );
+    },
+    [code, given] as const
+  ) as Promise<R>;
 }
 
 /** Has `tell` and `open` work with a scene of another name. */

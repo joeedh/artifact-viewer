@@ -47,6 +47,9 @@ export const viewerStates: readonly AppStateDef<ViewerAdapterContext>[] = [
   { name: "a document open", enter: openKind("markdown") },
   { name: "a scene open", enter: openScene },
   { name: "a scene at its first step", enter: (ctx) => run(ctx, "scene.step(dir=-1)") },
+  { name: "a comment begun", enter: (ctx) => run(ctx, "scene.comment()") },
+  { name: "a comment being written", enter: (ctx) => run(ctx, "scene.comment_view()") },
+  { name: "the comment thrown away", enter: (ctx) => run(ctx, "scene.drop_comment()") },
   { name: "a scene's camera moved", enter: (ctx) => run(ctx, "view.fit()") },
   {
     name : "one project shown",

@@ -12,6 +12,7 @@ export class SceneBar {
   private readonly play: UIBase & { name: string };
   private readonly agentCamera: UIBase;
   private readonly agentDisplay: string;
+  private readonly comment: UIBase;
   private readonly timeline: Timeline;
 
   constructor(parent: Container<any>, ctx: unknown) {
@@ -35,9 +36,17 @@ export class SceneBar {
       addTimeline(first);
     }
     buttons.tool(T.LIVE);
+    // on a phone the row of buttons is full without it
+    this.comment = first.tool(T.COMMENT) as UIBase;
     this.agentCamera = first.tool(T.AGENT_CAMERA) as UIBase;
     this.agentDisplay = this.agentCamera.style.display;
     this.show(undefined);
+  }
+
+  /** Marks the button while a click on the stage begins a comment. */
+  setCommenting(on: boolean) {
+    this.comment.setAttribute("aria-pressed", String(on));
+    this.comment.style.boxShadow = on ? "inset 0 0 0 2px var(--mark)" : "";
   }
 
   show(scene: SceneControls | undefined) {
